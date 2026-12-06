@@ -1,0 +1,22 @@
+{
+  "name": "halo-browser",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "HALO BROWSER - Scramjet-powered web proxy frontend on Cloudflare Workers",
+  "scripts": {
+    "prepare:assets": "node scripts/copy-assets.mjs",
+    "dev": "npm run prepare:assets && wrangler dev",
+    "build": "npm run prepare:assets && node scripts/check.mjs",
+    "deploy": "npm run build && wrangler deploy",
+    "check": "node scripts/check.mjs"
+  },
+  "dependencies": {
+    "@mercuryworkshop/bare-mux": "^2.1.7",
+    "@mercuryworkshop/epoxy-transport": "^2.1.28",
+    "@mercuryworkshop/scramjet": "2.0.0-alpha"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}

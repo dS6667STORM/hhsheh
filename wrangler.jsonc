@@ -1,0 +1,33 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "halo-browser",
+  "main": "src/worker.js",
+  "compatibility_date": "2025-09-01",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "single-page-application"
+  },
+  "observability": { "enabled": true },
+
+  // Replace with your own domain, then run `npm run deploy`.
+  // The zone must already be on your Cloudflare account.
+  "routes": [
+    { "pattern": "halo.example.com", "custom_domain": true }
+  ],
+
+  "vars": {
+    // Public hostname(s) allowed to open the Wisp websocket (comma separated).
+    "ALLOWED_HOSTS": "halo.example.com",
+    // Max new Wisp connections per client IP per minute (per Worker isolate).
+    "WISP_RATE_PER_MINUTE": "30"
+  }
+
+  // Secret (set with `wrangler secret put WISP_ORIGIN`, never commit):
+  //   WISP_ORIGIN = wss://wisp-origin.example.com/   (your Wisp server, see deploy/)
+  //
+  // Optional: Cloudflare Rate Limiting binding for global limits:
+  // "unsafe": { "bindings": [{ "name": "WISP_LIMITER", "type": "ratelimit",
+  //   "namespace_id": "1001", "simple": { "limit": 60, "period": 60 } }] }
+}
