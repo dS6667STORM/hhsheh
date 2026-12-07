@@ -1,41 +1,57 @@
 /* Holo Browser service worker - hands proxied requests to the Scramjet controller,
-   with a small asset cache so repeat page loads skip the network for images/logos/fonts/CSS/JS. */
-importScripts("/controller/controller.sw.js");
-
-self.addEventListener("install", () => self.skipWaiting());
-self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
+   with a small asset cache so repeat page loads skip the network for images/logos/fonts/CSS/JS.
+   What may be cached (and for how long) is decided in /js/cache-policy.js. */
+importScripts("/controller/controller.sw.js", "/js/cache-policy.js");
+const { neverCache, wantsFresh, isStorable, freshMs } = self.HaloCachePolicy;
 
 const CACHE = "holo-assets-v1";
 const CACHEABLE = new Set(["image", "font", "style", "script"]);
-const FRESH_MS = 6 * 60 * 60e3;    // serve straight from cache for 6 hours
+const FRESH_MS = 6 * 60 * 60e3;      // serve straight from cache for up to 6 hours (less if the origin says so)
 const STALE_MS = 7 * 24 * 60 * 60e3; // then serve from cache while refreshing in the background, up to 7 days
-const MAX_BYTES = 6 * 1024 * 1024; // don't cache anything bigger than this
+const MAX_BYTES = 6 * 1024 * 1024;   // don't cache anything bigger than this
 const MAX_ENTRIES = 1500;
+const TRIM_EVERY = 40;               // listing every cache key on every store was O(entries); trim occasionally instead
 
-async function store(cache, req, res) {
+let cachePromise;
+const openCache = () => (cachePromise ||= caches.open(CACHE)); // open once, not per request
+let stores = 0;
+
+async function trim(cache) {
   try {
-    const cc = res.headers.get("cache-control") || "";
-    const len = parseInt(res.headers.get("content-length") || "0", 10);
-    if (res.status !== 200 || res.type === "opaque" || /no-store|private/i.test(cc) || len > MAX_BYTES) return;
-    const h = new Headers(res.headers);
-    h.set("x-holo-at", String(Date.now()));
-    await cache.put(req.url, new Response(await res.clone().blob(), { status: 200, headers: h }));
     const keys = await cache.keys();
     for (const k of keys.slice(0, Math.max(0, keys.length - MAX_ENTRIES))) await cache.delete(k);
   } catch {}
 }
 
+self.addEventListener("install", () => self.skipWaiting());
+self.addEventListener("activate", (e) => e.waitUntil(Promise.all([self.clients.claim(), openCache().then(trim)])));
+
+async function store(cache, req, res) {
+  try {
+    if (!isStorable(req, res, MAX_BYTES)) return;
+    const blob = await res.clone().blob();
+    if (blob.size > MAX_BYTES) return; // content-length can be missing (chunked), so check the real size too
+    const h = new Headers(res.headers);
+    h.set("x-holo-at", String(Date.now()));
+    h.set("x-holo-fresh", String(freshMs(res, FRESH_MS)));
+    // The body we store is already decoded, so drop headers that describe the encoded form.
+    h.delete("content-encoding"); h.delete("content-length"); h.delete("transfer-encoding");
+    await cache.put(req.url, new Response(blob, { status: 200, headers: h }));
+    if (++stores % TRIM_EVERY === 0) trim(cache);
+  } catch {}
+}
+
 async function route(e) {
   const req = e.request;
-  if (req.method !== "GET" || !CACHEABLE.has(req.destination) || req.headers.has("range")) {
+  if (req.method !== "GET" || !CACHEABLE.has(req.destination) || neverCache(req)) {
     return $scramjetController.route(e);
   }
   try {
-    const cache = await caches.open(CACHE);
-    const hit = await cache.match(req.url);
+    const cache = await openCache();
+    const hit = wantsFresh(req) ? null : await cache.match(req.url);
     if (hit) {
       const age = Date.now() - Number(hit.headers.get("x-holo-at") || 0);
-      if (age < FRESH_MS) return hit;
+      if (age < (Number(hit.headers.get("x-holo-fresh")) || FRESH_MS)) return hit;
       if (age < STALE_MS) {
         e.waitUntil($scramjetController.route(e).then((res) => store(cache, req, res)).catch(() => {}));
         return hit;

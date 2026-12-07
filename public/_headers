@@ -1,0 +1,37 @@
+# Headers for static assets, applied by Cloudflare itself.
+#
+# Why this file exists: with the default asset-first routing, a request that matches a file is served
+# straight from the assets and the Worker (src/worker.js) is NOT run, so Cache-Control set there never
+# reached these files; they were sent as "max-age=0, must-revalidate". Headers for assets belong here.
+# (https://developers.cloudflare.com/workers/static-assets/headers/)
+#
+# Keep Cache-Control rules from overlapping: when several rules match, their values are joined.
+#
+# The proxy bundles are not renamed per version, so they use stale-while-revalidate instead of a
+# long max-age: repeat visits start instantly from cache while a fresh copy is fetched in the
+# background, and a redeploy that changes Scramjet versions reaches users within one or two loads
+# instead of up to 30 days later.
+
+/scramjet/*
+  Cache-Control: public, max-age=600, stale-while-revalidate=2592000
+
+/controller/*
+  Cache-Control: public, max-age=600, stale-while-revalidate=2592000
+
+/libcurl/*
+  Cache-Control: public, max-age=600, stale-while-revalidate=2592000
+
+/wisp-servers.json
+  Cache-Control: public, max-age=300, stale-while-revalidate=86400
+
+/games/*
+  Cache-Control: public, max-age=600, stale-while-revalidate=86400
+
+# Security headers that src/worker.js intends to send but that currently never reach asset responses
+# (same reason as above). Left OFF on purpose: Permissions-Policy would block camera, microphone and
+# location for every proxied site (video calls, maps). Uncomment to enable once you've decided.
+#
+# /*
+#   X-Content-Type-Options: nosniff
+#   Referrer-Policy: no-referrer
+#   Permissions-Policy: camera=(), microphone=(), geolocation=()
