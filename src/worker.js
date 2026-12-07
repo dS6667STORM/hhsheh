@@ -1,0 +1,90 @@
+// HALO BROWSER - Cloudflare Worker
+// Serves the static frontend (Scramjet runtime + UI) and gates the /wisp/ websocket
+// that Scramjet's transport uses. Workers cannot host a full Wisp server themselves
+// (outbound arbitrary TCP is restricted), so /wisp/ is forwarded to WISP_ORIGIN.
+
+const buckets = new Map(); // ip -> { count, resetAt }  (per isolate, best effort)
+
+function clientIp(request) {
+  return request.headers.get("CF-Connecting-IP") || "unknown";
+}
+
+function rateLimited(ip, limit) {
+  const now = Date.now();
+  let b = buckets.get(ip);
+  if (!b || b.resetAt < now) {
+    b = { count: 0, resetAt: now + 60_000 };
+    buckets.set(ip, b);
+  }
+  b.count++;
+  if (buckets.size > 5000) {
+    for (const [k, v] of buckets) if (v.resetAt < now) buckets.delete(k);
+  }
+  return b.count > limit;
+}
+
+function allowedHost(env, host) {
+  const list = (env.ALLOWED_HOSTS || "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+  return list.length === 0 || list.includes(host.toLowerCase());
+}
+
+function securityHeaders(res) {
+  const h = new Headers(res.headers);
+  h.set("X-Content-Type-Options", "nosniff");
+  h.set("Referrer-Policy", "no-referrer");
+  h.set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  return new Response(res.body, { status: res.status, statusText: res.statusText, headers: h, webSocket: res.webSocket });
+}
+
+async function handleWisp(request, env) {
+  if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
+    return new Response("Expected websocket", { status: 426 });
+  }
+  const url = new URL(request.url);
+  const origin = request.headers.get("Origin");
+  if (!origin || !allowedHost(env, new URL(origin).host)) {
+    return new Response("Forbidden origin", { status: 403 });
+  }
+  if (!env.WISP_ORIGIN) {
+    return new Response("Wisp backend not configured (set WISP_ORIGIN secret)", { status: 503 });
+  }
+  const ip = clientIp(request);
+  const limit = parseInt(env.WISP_RATE_PER_MINUTE || "30", 10);
+  if (rateLimited(ip, limit)) return new Response("Too many requests", { status: 429, headers: { "Retry-After": "60" } });
+  if (env.WISP_LIMITER) {
+    const { success } = await env.WISP_LIMITER.limit({ key: ip });
+    if (!success) return new Response("Too many requests", { status: 429, headers: { "Retry-After": "60" } });
+  }
+
+  const target = new URL(env.WISP_ORIGIN);
+  target.protocol = target.protocol === "wss:" ? "https:" : "http:";
+  target.pathname = url.pathname.replace(/^\/wisp/, "") || "/";
+  const headers = new Headers(request.headers);
+  headers.delete("Cookie");
+  if (env.WISP_SHARED_SECRET) headers.set("X-Halo-Secret", env.WISP_SHARED_SECRET);
+  return fetch(target.toString(), { headers, method: "GET" });
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (url.pathname === "/wisp" || url.pathname.startsWith("/wisp/")) {
+      return handleWisp(request, env);
+    }
+    if (url.pathname === "/healthz") {
+      return new Response(JSON.stringify({ ok: true, wisp: Boolean(env.WISP_ORIGIN) }), {
+        headers: { "content-type": "application/json", "cache-control": "no-store" },
+      });
+    }
+    const res = await env.ASSETS.fetch(request);
+    const out = securityHeaders(res);
+    // Scramjet service worker must be able to control the whole origin and never be stale.
+    if (url.pathname === "/sw.js") {
+      out.headers.set("Service-Worker-Allowed", "/");
+      out.headers.set("Cache-Control", "no-cache");
+    } else if (/^\/(scram|baremux|epoxy)\//.test(url.pathname)) {
+      out.headers.set("Cache-Control", "public, max-age=86400");
+    }
+    return out;
+  },
+};
