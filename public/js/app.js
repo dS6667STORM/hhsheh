@@ -1,9 +1,12 @@
-// HALO BROWSER - UI + Scramjet integration.
-// NOTE: Scramjet's API is alpha and changes between releases. The integration below follows
-// the documented ScramjetController / createFrame / bare-mux (epoxy over Wisp) pattern.
-import { BareMuxConnection } from "/baremux/index.mjs";
+// Holo Browser - UI + Scramjet integration.
+// Engine: Scramjet controller API (see Scramjet wiki: "Install into an existing app", Option B).
+// Globals provided by the <script> tags in index.html:
+//   $scramjetController (controller.api.js), LibcurlTransport (libcurl/index.js)
+
+const BRAND = { logo: "HALO", name: "Holo Browser" };
 
 const $ = (id) => document.getElementById(id);
+const NS = "http://www.w3.org/2000/svg";
 const LS = {
   get: (k, d) => { try { return JSON.parse(localStorage.getItem("halo:" + k)) ?? d; } catch { return d; } },
   set: (k, v) => { try { localStorage.setItem("halo:" + k, JSON.stringify(v)); } catch {} },
@@ -14,23 +17,47 @@ const SEARCH = {
   bing: "https://www.bing.com/search?q=%s",
   brave: "https://search.brave.com/search?q=%s",
 };
-const QUICK = [
-  ["DuckDuckGo", "https://duckduckgo.com"],
-  ["Wikipedia", "https://www.wikipedia.org"],
-  ["Hacker News", "https://news.ycombinator.com"],
-  ["Example", "https://example.com"],
-];
+const ACCENTS = { lime: "#b6ff3c", cyan: "#3cd8ff", violet: "#a78bfa", amber: "#ffb43c" };
+const MAX_FAVS = 5;
 
 const state = {
-  settings: LS.get("settings", { engine: "duckduckgo" }),
+  settings: { engine: "duckduckgo", accent: "lime", ...LS.get("settings", {}) },
   bookmarks: LS.get("bookmarks", []),
   history: LS.get("history", []),
+  favorites: LS.get("favorites", []),
   tabs: [],
   active: null,
-  scramjet: null,
+  controller: null,
   ready: false,
+  engine: { phase: "starting", detail: "" },   // starting | ready | error
+  wisp: { configured: undefined },             // undefined = checking, true | false, null = unknown
+  pages: 0,
 };
 let tabSeq = 0;
+
+document.title = BRAND.name;
+$("logo").textContent = BRAND.logo;
+$("brand").textContent = BRAND.name;
+document.documentElement.dataset.accent = state.settings.accent;
+
+/* ---------- helpers ---------- */
+function svgIcon(name) {
+  const s = document.createElementNS(NS, "svg");
+  const u = document.createElementNS(NS, "use");
+  u.setAttribute("href", "#i-" + name);
+  s.appendChild(u);
+  return s;
+}
+function hueOf(str) { let h = 0; for (const c of str) h = (h * 31 + c.charCodeAt(0)) % 360; return h; }
+function letterOf(str) { return (str || "?").replace(/^www\./, "").charAt(0).toUpperCase(); }
+function hostOf(url) { try { return new URL(url).hostname; } catch { return url; } }
+let toastTimer;
+function toast(msg, ms = 3800) {
+  const t = $("toast");
+  t.textContent = msg; t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (t.hidden = true), ms);
+}
 
 /* ---------- URL handling (client-side validation) ---------- */
 function toUrl(input) {
@@ -48,64 +75,112 @@ function sanitize(u) {
   } catch { return null; }
 }
 
-/* ---------- Scramjet init ---------- */
-async function initProxy() {
-  const status = $("status");
+/* ---------- engine status ---------- */
+function renderStatus() {
+  const { phase, detail } = state.engine;
+  const wisp = state.wisp.configured;
+  let cls = "pending", pill = "Starting", chip = "Starting engine", big = "Starting proxy engine…";
+  let engineTxt = "Starting…";
+  const wispTxt = wisp === true ? "Configured" : wisp === false ? "Not configured" : wisp === null ? "Unknown" : "Checking…";
+  let note = "", noteWarn = false;
+
+  if (phase === "ready") {
+    if (wisp === false) {
+      cls = ""; pill = "No backend"; chip = "Backend missing"; big = "Engine is ready, but there is no Wisp backend yet";
+      note = "Pages won't load until a Wisp backend is connected. Add the WISP_ORIGIN secret to your Cloudflare Worker (see README → Setup).";
+      noteWarn = true;
+    } else {
+      cls = "ok"; pill = "Engine ready"; chip = "Engine ready"; big = "Proxy engine is running";
+    }
+    engineTxt = "Ready";
+  } else if (phase === "error") {
+    cls = "err"; pill = "Engine offline"; chip = "Engine offline"; big = "Proxy engine failed to start";
+    engineTxt = "Failed"; note = detail;
+  }
+
+  for (const id of ["engine-pill", "status-chip"]) $(id).querySelector(".dot").className = "dot " + cls;
+  $("engine-pill-text").textContent = pill;
+  $("status-chip-text").textContent = chip;
+  $("rep-big").textContent = big;
+  $("rep-engine").textContent = engineTxt;
+  $("rep-wisp").textContent = wispTxt;
+  $("rep-pages").textContent = String(state.pages);
+  const n = $("rep-note");
+  n.hidden = !note; n.textContent = note; n.classList.toggle("warn", noteWarn);
+  $("rep-retry").hidden = phase !== "error";
+}
+function setEngine(phase, detail = "") { state.engine = { phase, detail }; renderStatus(); }
+
+function withTimeout(promise, ms, msg) {
+  let t;
+  return Promise.race([promise, new Promise((_, rej) => { t = setTimeout(() => rej(new Error(msg)), ms); })])
+    .finally(() => clearTimeout(t));
+}
+
+async function checkWisp() {
   try {
-    if (!("serviceWorker" in navigator)) throw new Error("Service workers are not supported in this browser.");
+    const r = await fetch("/healthz", { cache: "no-store" });
+    const j = await r.json();
+    state.wisp = { configured: Boolean(j && j.wisp) };
+  } catch { state.wisp = { configured: null }; }
+  renderStatus();
+}
+
+async function initProxy() {
+  let step = "Checking browser support";
+  setEngine("starting");
+  try {
+    if (!("serviceWorker" in navigator)) throw new Error("This browser blocks service workers (HTTPS is required).");
+    step = "Loading proxy files";
+    if (!(window.$scramjetController && window.$scramjetController.Controller))
+      throw new Error("/controller/controller.api.js did not load. Redeploy so the build copies the proxy files into public/.");
+    if (!(window.LibcurlTransport && window.LibcurlTransport.LibcurlClient))
+      throw new Error("/libcurl/index.js did not load. Redeploy so the build copies the proxy files into public/.");
+
+    step = "Registering service worker";
     const reg = await navigator.serviceWorker.register("/sw.js", { scope: "/" });
-    await navigator.serviceWorker.ready;
+    await withTimeout(navigator.serviceWorker.ready, 15000, "The service worker never became active.");
+    const sw = navigator.serviceWorker.controller || reg.active;
 
-    const { ScramjetController } = $scramjetLoadController();
-    const scramjet = new ScramjetController({
-      prefix: "/service/",
-      files: {
-        wasm: "/scram/scramjet.wasm.wasm",
-        all: "/scram/scramjet.all.js",
-        sync: "/scram/scramjet.sync.js",
-      },
-      flags: { captureErrors: true },
-    });
-    await scramjet.init();
-
+    step = "Creating controller";
     const wisp = (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/wisp/";
-    const conn = new BareMuxConnection("/baremux/worker.js");
-    await conn.setTransport("/epoxy/index.mjs", [{ wisp }]);
+    const { Controller } = window.$scramjetController;
+    const transport = new window.LibcurlTransport.LibcurlClient({ wisp });
+    const controller = new Controller({ serviceworker: sw, transport });
+    await withTimeout(controller.wait(), 15000, "The controller did not respond within 15 seconds.");
 
-    state.scramjet = scramjet;
+    state.controller = controller;
     state.ready = true;
-    status.textContent = "Proxy engine ready";
-    status.className = "status";
-    void reg;
+    setEngine("ready");
   } catch (err) {
     console.error(err);
-    status.textContent = "Proxy engine failed to start: " + (err && err.message || err);
-    status.className = "status err";
+    state.ready = false;
+    setEngine("error", `${step}: ${(err && err.message) || err}`);
   }
 }
 
-/* ---------- Tabs ---------- */
-function newTab(url) {
-  const id = ++tabSeq;
+/* ---------- tabs ---------- */
+function makeIframe(id) {
   const iframe = document.createElement("iframe");
   iframe.setAttribute("allow", "fullscreen; clipboard-read; clipboard-write");
   iframe.dataset.tab = id;
   $("frames").appendChild(iframe);
-  const tab = { id, iframe, title: "New Tab", url: "", frame: null, loading: false };
+  return iframe;
+}
+function newTab(url) {
+  const id = ++tabSeq;
+  const tab = { id, iframe: makeIframe(id), title: "New Tab", url: "", frame: null, loading: false };
   state.tabs.push(tab);
   activate(id);
   if (url) navigate(tab, url);
   return tab;
 }
-
 function currentTab() { return state.tabs.find((t) => t.id === state.active); }
-
 function activate(id) {
   state.active = id;
   for (const t of state.tabs) t.iframe.classList.toggle("active", t.id === id);
   render();
 }
-
 function closeTab(id) {
   const i = state.tabs.findIndex((t) => t.id === id);
   if (i < 0) return;
@@ -115,30 +190,47 @@ function closeTab(id) {
   if (state.active === id) activate(state.tabs[Math.max(0, i - 1)].id);
   else render();
 }
+function resetTab(tab) {
+  const fresh = makeIframe(tab.id);
+  tab.iframe.remove();
+  tab.iframe = fresh;
+  tab.frame = null; tab.url = ""; tab.title = "New Tab"; tab.loading = false;
+  fresh.classList.toggle("active", tab.id === state.active);
+  endProgress();
+  render();
+}
 
 function navigate(tab, input) {
+  if (!tab) return;
   const url = toUrl(input);
-  if (!url) { setStatusErr("That address isn't valid. Only http and https are supported."); return; }
-  if (!state.ready) { setStatusErr("Proxy engine isn't ready yet."); return; }
-  if (!tab.frame) {
-    tab.frame = state.scramjet.createFrame(tab.iframe);
-    tab.iframe.addEventListener("load", () => onFrameLoad(tab));
+  if (!url) { toast("That address isn't valid. Only http and https are supported."); return; }
+  if (!state.ready) {
+    toast(state.engine.phase === "starting"
+      ? "The engine is still starting. Try again in a moment."
+      : "The proxy engine is offline. Open the connection report for details.");
+    return;
   }
-  tab.loading = true;
-  tab.url = url;
-  tab.title = new URL(url).hostname;
-  render();
-  startProgress();
-  tab.frame.go(url);
+  try {
+    if (!tab.frame) {
+      tab.frame = state.controller.createFrame(tab.iframe);
+      tab.iframe.addEventListener("load", () => onFrameLoad(tab));
+    }
+    tab.loading = true;
+    tab.url = url;
+    tab.title = hostOf(url);
+    render();
+    startProgress();
+    tab.frame.go(url);
+  } catch (err) {
+    console.error(err);
+    tab.loading = false; endProgress(); render();
+    toast("Couldn't open that page: " + ((err && err.message) || err));
+  }
 }
 
 function realUrl(tab) {
-  try {
-    const u = tab.frame && tab.frame.url;
-    return u ? String(u) : tab.url;
-  } catch { return tab.url; }
+  try { const u = tab.frame && tab.frame.url; return u ? String(u) : tab.url; } catch { return tab.url; }
 }
-
 function onFrameLoad(tab) {
   tab.loading = false;
   tab.url = realUrl(tab);
@@ -146,12 +238,12 @@ function onFrameLoad(tab) {
     const doc = tab.iframe.contentDocument;
     if (doc && doc.title) tab.title = doc.title;
   } catch {}
-  if (tab.url) addHistory(tab.url, tab.title);
+  if (tab.url) { addHistory(tab.url, tab.title); state.pages++; renderStatus(); }
   endProgress();
   render();
 }
 
-/* ---------- Rendering ---------- */
+/* ---------- rendering ---------- */
 function render() {
   const bar = $("tabs");
   bar.textContent = "";
@@ -159,21 +251,27 @@ function render() {
     const el = document.createElement("div");
     el.className = "tab" + (t.id === state.active ? " active" : "");
     el.setAttribute("role", "tab");
+    el.setAttribute("aria-selected", String(t.id === state.active));
+    const fav = document.createElement("span");
+    fav.className = "fav";
+    if (t.frame) { fav.textContent = letterOf(hostOf(t.url)); fav.style.background = `hsl(${hueOf(hostOf(t.url))} 70% 68%)`; }
+    else fav.textContent = letterOf(BRAND.logo);
     const title = document.createElement("span");
     title.className = "t";
-    title.textContent = (t.loading ? "… " : "") + t.title;
+    title.textContent = (t.loading ? "Loading… " : "") + t.title;
     const x = document.createElement("button");
-    x.className = "x"; x.textContent = "×"; x.setAttribute("aria-label", "Close tab");
+    x.className = "x"; x.setAttribute("aria-label", "Close tab"); x.appendChild(svgIcon("x"));
     x.onclick = (e) => { e.stopPropagation(); closeTab(t.id); };
-    el.append(title, x);
+    el.append(fav, title, x);
     el.onclick = () => activate(t.id);
     bar.appendChild(el);
   }
   const tab = currentTab();
   $("newtab").classList.toggle("hidden", !!(tab && tab.frame));
   if (document.activeElement !== $("url")) $("url").value = tab && tab.frame ? tab.url : "";
-  $("bookmark").textContent = tab && state.bookmarks.some((b) => b.url === tab.url) ? "★" : "☆";
-  $("back").disabled = $("forward").disabled = !(tab && tab.frame);
+  $("bookmark").classList.toggle("on", !!(tab && state.bookmarks.some((b) => b.url === tab.url)));
+  $("back").disabled = $("forward").disabled = $("reload").disabled = !(tab && tab.frame);
+  renderFavs();
 }
 
 let progTimer;
@@ -192,9 +290,67 @@ function endProgress() {
   p.style.width = "100%";
   setTimeout(() => { p.classList.remove("on"); p.style.width = "0"; }, 350);
 }
-function setStatusErr(msg) { const s = $("status"); s.textContent = msg; s.className = "status err"; }
 
-/* ---------- History / bookmarks / settings ---------- */
+/* ---------- favorites ---------- */
+function renderFavs() {
+  const grid = $("favs");
+  grid.textContent = "";
+
+  const addSlot = document.createElement("div");
+  addSlot.className = "fav-slot";
+  const add = document.createElement("button");
+  add.className = "fav-tile"; add.setAttribute("aria-label", "Add favorite"); add.appendChild(svgIcon("plus"));
+  add.onclick = openFavDialog;
+  const addLabel = document.createElement("span");
+  addLabel.className = "fav-label"; addLabel.textContent = "Add Favorite";
+  addSlot.append(add, addLabel);
+  grid.appendChild(addSlot);
+
+  for (let i = 0; i < MAX_FAVS; i++) {
+    const fav = state.favorites[i];
+    const slot = document.createElement("div");
+    slot.className = "fav-slot";
+    const tile = document.createElement(fav ? "button" : "div");
+    tile.className = "fav-tile" + (fav ? "" : " empty");
+    const label = document.createElement("span");
+    label.className = "fav-label";
+    if (fav) {
+      const letter = document.createElement("span");
+      letter.className = "letter"; letter.textContent = letterOf(fav.title || hostOf(fav.url));
+      letter.style.background = `hsl(${hueOf(hostOf(fav.url))} 70% 68%)`;
+      tile.appendChild(letter);
+      tile.onclick = () => navigate(currentTab(), fav.url);
+      label.textContent = fav.title || hostOf(fav.url);
+      const del = document.createElement("button");
+      del.className = "fav-del"; del.setAttribute("aria-label", "Remove favorite"); del.appendChild(svgIcon("x"));
+      del.onclick = (e) => { e.stopPropagation(); state.favorites.splice(i, 1); LS.set("favorites", state.favorites); renderFavs(); };
+      slot.append(tile, label, del);
+    } else {
+      slot.append(tile, label);
+    }
+    grid.appendChild(slot);
+  }
+}
+function openFavDialog() {
+  if (state.favorites.length >= MAX_FAVS) { toast(`You can keep ${MAX_FAVS} favorites. Remove one to add another.`); return; }
+  $("fav-name").value = ""; $("fav-url").value = "";
+  $("fav-dialog").showModal();
+  $("fav-url").focus();
+}
+$("fav-cancel").onclick = () => $("fav-dialog").close();
+$("fav-form").onsubmit = (e) => {
+  e.preventDefault();
+  const raw = $("fav-url").value.trim();
+  const url = sanitize(/^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : "https://" + raw);
+  if (!url) { toast("That address isn't valid."); return; }
+  const title = $("fav-name").value.trim() || hostOf(url).replace(/^www\./, "");
+  state.favorites.push({ title, url });
+  LS.set("favorites", state.favorites);
+  $("fav-dialog").close();
+  renderFavs();
+};
+
+/* ---------- history / bookmarks / settings ---------- */
 function addHistory(url, title) {
   if (state.history[0] && state.history[0].url === url) return;
   state.history.unshift({ url, title: title || url, at: Date.now() });
@@ -213,7 +369,7 @@ function toggleBookmark() {
 
 function openPanel(kind) {
   const panel = $("panel"), body = $("panel-body");
-  $("panel-title").textContent = { bookmarks: "Bookmarks", history: "History", settings: "Settings" }[kind];
+  $("panel-title").textContent = { bookmarks: "Bookmarks", history: "History", settings: "Customize" }[kind];
   body.textContent = "";
   const list = (items, emptyMsg, onDelete) => {
     if (!items.length) { const d = document.createElement("div"); d.className = "empty"; d.textContent = emptyMsg; body.appendChild(d); return; }
@@ -225,64 +381,87 @@ function openPanel(kind) {
       main.append(b, s);
       row.appendChild(main);
       if (onDelete) {
-        const del = document.createElement("button"); del.className = "icon small"; del.textContent = "×";
+        const del = document.createElement("button"); del.className = "ibtn sm"; del.appendChild(svgIcon("x"));
         del.setAttribute("aria-label", "Remove");
         del.onclick = (e) => { e.stopPropagation(); onDelete(it); openPanel(kind); };
         row.appendChild(del);
       }
-      row.onclick = () => { const t = currentTab(); navigate(t, it.url); panel.hidden = true; };
+      row.onclick = () => { navigate(currentTab(), it.url); panel.hidden = true; };
       body.appendChild(row);
     }
   };
   if (kind === "bookmarks") list(state.bookmarks, "No bookmarks yet.", (it) => { state.bookmarks = state.bookmarks.filter((b) => b !== it); LS.set("bookmarks", state.bookmarks); render(); });
   if (kind === "history") {
-    const clear = document.createElement("button"); clear.className = "btn"; clear.textContent = "Clear history";
+    const clear = document.createElement("button"); clear.className = "btn ghost"; clear.textContent = "Clear history";
     clear.onclick = () => { state.history = []; LS.set("history", []); openPanel("history"); };
     body.appendChild(clear);
     list(state.history, "No history yet.");
   }
   if (kind === "settings") {
-    const f = document.createElement("div"); f.className = "field";
-    const l = document.createElement("label"); l.textContent = "Search engine";
+    const f1 = document.createElement("div"); f1.className = "field";
+    const l1 = document.createElement("label"); l1.textContent = "Search engine";
     const sel = document.createElement("select");
     for (const k of Object.keys(SEARCH)) { const o = document.createElement("option"); o.value = k; o.textContent = k; o.selected = state.settings.engine === k; sel.appendChild(o); }
     sel.onchange = () => { state.settings.engine = sel.value; LS.set("settings", state.settings); };
-    f.append(l, sel); body.appendChild(f);
-    const reset = document.createElement("button"); reset.className = "btn"; reset.textContent = "Reset proxy engine (unregister service worker)";
+    f1.append(l1, sel); body.appendChild(f1);
+
+    const f2 = document.createElement("div"); f2.className = "field";
+    const l2 = document.createElement("label"); l2.textContent = "Accent colour";
+    const sw = document.createElement("div"); sw.className = "swatches";
+    for (const [name, hex] of Object.entries(ACCENTS)) {
+      const b = document.createElement("button"); b.className = "swatch"; b.style.background = hex; b.title = name;
+      b.setAttribute("aria-label", name); b.setAttribute("aria-pressed", String(state.settings.accent === name));
+      b.onclick = () => {
+        state.settings.accent = name; LS.set("settings", state.settings);
+        document.documentElement.dataset.accent = name;
+        for (const x of sw.children) x.setAttribute("aria-pressed", String(x === b));
+      };
+      sw.appendChild(b);
+    }
+    f2.append(l2, sw); body.appendChild(f2);
+
+    const reset = document.createElement("button"); reset.className = "btn ghost"; reset.textContent = "Reset proxy engine";
     reset.onclick = async () => { for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister(); location.reload(); };
     body.appendChild(reset);
   }
   panel.hidden = false;
 }
 
-/* ---------- Wiring ---------- */
+/* ---------- wiring ---------- */
 $("new-tab").onclick = () => newTab();
-$("url-form").onsubmit = (e) => { e.preventDefault(); const t = currentTab(); navigate(t, $("url").value); $("url").blur(); };
+$("url-form").onsubmit = (e) => { e.preventDefault(); navigate(currentTab(), $("url").value); $("url").blur(); };
 $("home-form").onsubmit = (e) => { e.preventDefault(); const v = $("home-input").value; $("home-input").value = ""; navigate(currentTab(), v); };
 $("url").onfocus = (e) => e.target.select();
-$("back").onclick = () => { const t = currentTab(); if (t && t.frame) { t.loading = true; startProgress(); t.frame.back(); } };
-$("forward").onclick = () => { const t = currentTab(); if (t && t.frame) { t.loading = true; startProgress(); t.frame.forward(); } };
-$("reload").onclick = () => { const t = currentTab(); if (t && t.frame) { t.loading = true; startProgress(); t.frame.reload(); } };
-$("home").onclick = () => { const t = currentTab(); if (!t) return; t.iframe.removeAttribute("src"); t.frame = null; t.url = ""; t.title = "New Tab"; render(); };
+const frameCmd = (cmd) => () => { const t = currentTab(); if (t && t.frame) { try { t.loading = true; startProgress(); t.frame[cmd](); } catch (err) { t.loading = false; endProgress(); toast("That didn't work: " + err.message); } } };
+$("back").onclick = frameCmd("back");
+$("forward").onclick = frameCmd("forward");
+$("reload").onclick = frameCmd("reload");
+$("home").onclick = () => { const t = currentTab(); if (t) resetTab(t); };
 $("bookmark").onclick = toggleBookmark;
 $("open-bookmarks").onclick = () => openPanel("bookmarks");
 $("open-history").onclick = () => openPanel("history");
 $("open-settings").onclick = () => openPanel("settings");
+$("customize").onclick = () => openPanel("settings");
 $("panel-close").onclick = () => ($("panel").hidden = true);
 $("fullscreen").onclick = () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.(); };
+$("report-toggle").onclick = () => {
+  const open = $("report-toggle").getAttribute("aria-expanded") !== "true";
+  $("report-toggle").setAttribute("aria-expanded", String(open));
+  $("report-body").hidden = !open;
+};
+$("rep-retry").onclick = () => { initProxy().then(checkWisp); };
+$("engine-pill").onclick = () => {
+  if (state.engine.phase === "error") { toast("Retrying the proxy engine…"); initProxy().then(checkWisp); return; }
+  toast($("rep-big").textContent);
+};
 document.addEventListener("keydown", (e) => {
   const mod = e.ctrlKey || e.metaKey;
   if (mod && e.key === "t") { e.preventDefault(); newTab(); }
   if (mod && e.key === "w") { e.preventDefault(); const t = currentTab(); if (t) closeTab(t.id); }
   if (mod && e.key === "l") { e.preventDefault(); $("url").focus(); }
+  if (e.key === "Escape") $("panel").hidden = true;
 });
 
-const quick = $("quick");
-for (const [name, url] of QUICK) {
-  const b = document.createElement("button"); b.textContent = name;
-  b.onclick = () => navigate(currentTab(), url);
-  quick.appendChild(b);
-}
-
 newTab();
-initProxy();
+renderStatus();
+initProxy().then(checkWisp);
