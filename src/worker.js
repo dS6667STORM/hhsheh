@@ -1,4 +1,4 @@
-// HALO BROWSER - Cloudflare Worker
+// Holo Browser - Cloudflare Worker
 // Serves the static frontend (Scramjet runtime + UI) and gates the /wisp/ websocket
 // that Scramjet's transport uses. Workers cannot host a full Wisp server themselves
 // (outbound arbitrary TCP is restricted), so /wisp/ is forwarded to WISP_ORIGIN.
@@ -23,9 +23,12 @@ function rateLimited(ip, limit) {
   return b.count > limit;
 }
 
-function allowedHost(env, host) {
+// The Worker's own hostname is always allowed; ALLOWED_HOSTS adds extra ones.
+function allowedHost(env, host, ownHost) {
+  const h = host.toLowerCase();
+  if (h === ownHost.toLowerCase()) return true;
   const list = (env.ALLOWED_HOSTS || "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
-  return list.length === 0 || list.includes(host.toLowerCase());
+  return list.includes(h);
 }
 
 function securityHeaders(res) {
@@ -42,7 +45,7 @@ async function handleWisp(request, env) {
   }
   const url = new URL(request.url);
   const origin = request.headers.get("Origin");
-  if (!origin || !allowedHost(env, new URL(origin).host)) {
+  if (!origin || !allowedHost(env, new URL(origin).host, url.host)) {
     return new Response("Forbidden origin", { status: 403 });
   }
   if (!env.WISP_ORIGIN) {
@@ -82,7 +85,7 @@ export default {
     if (url.pathname === "/sw.js") {
       out.headers.set("Service-Worker-Allowed", "/");
       out.headers.set("Cache-Control", "no-cache");
-    } else if (/^\/(scram|baremux|epoxy)\//.test(url.pathname)) {
+    } else if (/^\/(scramjet|controller|libcurl)\//.test(url.pathname)) {
       out.headers.set("Cache-Control", "public, max-age=86400");
     }
     return out;
