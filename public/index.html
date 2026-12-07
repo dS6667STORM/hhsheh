@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#050805">
+  <title>HALO BROWSER</title>
+  <link rel="stylesheet" href="/css/halo.css">
+</head>
+<body>
+  <div id="app">
+    <header class="chrome glass">
+      <div class="tabs" id="tabs" role="tablist"></div>
+      <button class="icon" id="new-tab" title="New tab" aria-label="New tab">+</button>
+    </header>
+
+    <div class="toolbar glass">
+      <button class="icon" id="back" title="Back" aria-label="Back">&#8592;</button>
+      <button class="icon" id="forward" title="Forward" aria-label="Forward">&#8594;</button>
+      <button class="icon" id="reload" title="Reload" aria-label="Reload">&#8635;</button>
+      <button class="icon" id="home" title="Home" aria-label="Home">&#8962;</button>
+      <form id="url-form" class="omnibox" autocomplete="off">
+        <input id="url" type="text" spellcheck="false" placeholder="Search or enter address" aria-label="Address bar">
+        <button type="button" class="icon small" id="bookmark" title="Bookmark this page" aria-label="Bookmark">&#9734;</button>
+      </form>
+      <button class="icon" id="open-bookmarks" title="Bookmarks" aria-label="Bookmarks">&#9733;</button>
+      <button class="icon" id="open-history" title="History" aria-label="History">&#9719;</button>
+      <button class="icon" id="open-settings" title="Settings" aria-label="Settings">&#9881;</button>
+      <button class="icon" id="fullscreen" title="Fullscreen" aria-label="Fullscreen">&#9974;</button>
+      <div class="progress" id="progress"></div>
+    </div>
+
+    <main id="viewport">
+      <section id="newtab" class="newtab">
+        <h1 class="logo">HALO<span>BROWSER</span></h1>
+        <form id="home-form" class="omnibox big" autocomplete="off">
+          <input id="home-input" type="text" spellcheck="false" placeholder="Search or enter address" aria-label="Search">
+        </form>
+        <div class="quick" id="quick"></div>
+        <p class="status" id="status">Starting proxy engine&hellip;</p>
+      </section>
+      <div id="frames"></div>
+    </main>
+
+    <aside id="panel" class="panel glass" hidden>
+      <div class="panel-head"><h2 id="panel-title"></h2><button class="icon small" id="panel-close" aria-label="Close panel">&times;</button></div>
+      <div id="panel-body"></div>
+    </aside>
+  </div>
+
+  <script src="/scram/scramjet.all.js"></script>
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>
