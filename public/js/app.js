@@ -21,7 +21,7 @@ const ACCENTS = { lime: "#b6ff3c", cyan: "#3cd8ff", violet: "#a78bfa", amber: "#
 const MAX_FAVS = 5;
 
 const state = {
-  settings: { engine: "duckduckgo", accent: "lime", wisp: "", ...LS.get("settings", {}) },
+  settings: { engine: "duckduckgo", accent: "lime", wisp: "auto", icons: true, ...LS.get("settings", {}) },
   bookmarks: LS.get("bookmarks", []),
   history: LS.get("history", []),
   favorites: LS.get("favorites", []),
@@ -34,6 +34,12 @@ const state = {
   pages: 0,
 };
 let tabSeq = 0;
+// v2: the built-in Worker Wisp can't reach Cloudflare-hosted sites/CDNs (missing logos/images) and is slow,
+// so existing installs on the old default ("") move to Auto once.
+if (LS.get("settingsVer", 0) < 2) {
+  if (!state.settings.wisp) state.settings.wisp = "auto";
+  LS.set("settings", state.settings); LS.set("settingsVer", 2);
+}
 
 document.title = BRAND.name;
 $("logo").textContent = BRAND.logo;
@@ -51,6 +57,36 @@ function svgIcon(name) {
 function hueOf(str) { let h = 0; for (const c of str) h = (h * 31 + c.charCodeAt(0)) % 360; return h; }
 function letterOf(str) { return (str || "?").replace(/^www\./, "").charAt(0).toUpperCase(); }
 function hostOf(url) { try { return new URL(url).hostname; } catch { return url; } }
+/* ---------- site logos ---------- */
+// Real favicons instead of letter circles. Order: the page's own icon (loaded through the proxy), then
+// DuckDuckGo's icon service (optional, Customize -> Site logos). Falls back to the letter circle.
+const iconCache = new Map(); // host -> working src, or false
+function makeLogo(el, host, pageIcon) {
+  const h = (host || "").replace(/^www\./, "");
+  el.textContent = letterOf(h);
+  el.style.background = `hsl(${hueOf(h)} 70% 68%)`;
+  const cands = [];
+  if (pageIcon) cands.push(pageIcon);
+  if (state.settings.icons && h) cands.push(`https://icons.duckduckgo.com/ip3/${h}.ico`);
+  const cached = iconCache.get(h);
+  if (cached === false) return;
+  if (cached) { cands.length = 0; cands.push(cached); }
+  const tryNext = () => {
+    const src = cands.shift();
+    if (!src) { iconCache.set(h, false); return; }
+    const img = new Image();
+    img.alt = ""; img.decoding = "async"; img.referrerPolicy = "no-referrer";
+    img.onload = () => {
+      if (img.naturalWidth < 2) return tryNext();
+      iconCache.set(h, src);
+      el.textContent = ""; el.style.background = "transparent"; el.classList.add("has-icon"); el.appendChild(img);
+    };
+    img.onerror = tryNext;
+    img.src = src;
+  };
+  tryNext();
+}
+
 let toastTimer;
 function toast(msg, ms = 3800) {
   const t = $("toast");
@@ -130,23 +166,29 @@ const wispListReady = fetch("/wisp-servers.json", { cache: "no-store" }).then((r
   .then((a) => { state.wispList = (Array.isArray(a) ? a : []).filter(validWisp); }).catch(() => {});
 
 // Opens a websocket and resolves with latency in ms once the server's first Wisp packet arrives, else null.
-function probeWisp(url, ms = 6000) {
+// `cancel` (optional) is an array; a function that aborts this probe is pushed onto it.
+function probeWisp(url, ms = 6000, cancel) {
   return new Promise((resolve) => {
     const t0 = performance.now(); let ws, done = false;
     const end = (ok) => { if (done) return; done = true; clearTimeout(timer); try { ws.close(); } catch {} resolve(ok ? Math.round(performance.now() - t0) : null); };
     const timer = setTimeout(() => end(false), ms);
+    if (cancel) cancel.push(() => end(false));
     try { ws = new WebSocket(url); } catch { return end(false); }
     ws.binaryType = "arraybuffer";
     ws.onmessage = () => end(true);
     ws.onerror = ws.onclose = () => end(false);
   });
 }
-// First listed server to answer wins; the rest are closed as they finish.
+// First listed server to answer wins and every other probe is aborted at once (no 30 stray sockets).
 function autoWisp() {
   return new Promise((resolve) => {
     let left = state.wispList.length;
     if (!left) return resolve("");
-    for (const u of state.wispList) probeWisp(u).then((ms) => { if (ms !== null) resolve(u); else if (--left === 0) resolve(""); });
+    const cancel = [];
+    for (const u of state.wispList) probeWisp(u, 3500, cancel).then((ms) => {
+      if (ms !== null) { resolve(u); for (const c of cancel) c(); }
+      else if (--left === 0) resolve("");
+    });
   });
 }
 async function checkWisp() {
@@ -170,21 +212,38 @@ async function initProxy() {
     if (!(window.LibcurlTransport && window.LibcurlTransport.LibcurlClient))
       throw new Error("/libcurl/index.js did not load. Redeploy so the build copies the proxy files into public/.");
 
+    // Register the service worker and pick the Wisp server at the same time (both used to run one after the other).
     step = "Registering service worker";
-    const reg = await navigator.serviceWorker.register("/sw.js", { scope: "/" });
-    await withTimeout(navigator.serviceWorker.ready, 15000, "The service worker never became active.");
-    const sw = navigator.serviceWorker.controller || reg.active;
-
-    step = "Creating controller";
-    step = "Choosing Wisp server";
-    await wispListReady;
-    let wisp = (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/wisp/";
-    state.wispUsed = "";
-    if (state.settings.wisp === "auto") {
-      state.wispUsed = await autoWisp();
-      if (!state.wispUsed) toast("No listed Wisp server answered. Using the built-in one.");
-    } else state.wispUsed = customWisp();
-    if (state.wispUsed) wisp = state.wispUsed;
+    const swP = (async () => {
+      const reg = await navigator.serviceWorker.register("/sw.js", { scope: "/" });
+      await withTimeout(navigator.serviceWorker.ready, 15000, "The service worker never became active.");
+      return navigator.serviceWorker.controller || reg.active;
+    })();
+    const wispP = (async () => {
+      await wispListReady;
+      let wisp = (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/wisp/";
+      state.wispUsed = "";
+      if (state.settings.wisp === "auto") {
+        const best = LS.get("wispBest", null);
+        if (best && state.wispList.includes(best.url) && Date.now() - best.at < 24 * 3600e3) {
+          // Reuse the last winner instantly (no probe wait); verify it in the background.
+          state.wispUsed = best.url;
+          // Once an hour, quietly re-race the list so the next load uses whichever server is fastest right now.
+          if (Date.now() - best.at > 3600e3) autoWisp().then((u) => { if (u) LS.set("wispBest", { url: u, at: Date.now() }); });
+          probeWisp(best.url, 4000).then((ms) => {
+            if (ms !== null) return;
+            LS.set("wispBest", null);
+            if (state.pages === 0) location.reload(); else toast("Your Wisp server stopped answering. Reload to pick another.");
+          });
+        } else {
+          state.wispUsed = await autoWisp();
+          if (state.wispUsed) LS.set("wispBest", { url: state.wispUsed, at: Date.now() });
+          else toast("No listed Wisp server answered. Using the built-in one.");
+        }
+      } else state.wispUsed = customWisp();
+      return state.wispUsed || wisp;
+    })();
+    const [sw, wisp] = await Promise.all([swP, wispP]);
     step = "Creating controller";
     const { Controller } = window.$scramjetController;
     const transport = new window.LibcurlTransport.LibcurlClient({ wisp });
@@ -204,14 +263,16 @@ async function initProxy() {
 /* ---------- tabs ---------- */
 function makeIframe(id) {
   const iframe = document.createElement("iframe");
-  iframe.setAttribute("allow", "fullscreen; clipboard-read; clipboard-write");
+  // autoplay / encrypted-media / picture-in-picture are required for YouTube and other video players.
+  iframe.setAttribute("allow", "fullscreen; autoplay; encrypted-media; picture-in-picture; clipboard-read; clipboard-write; accelerometer; gyroscope; web-share");
+  iframe.setAttribute("allowfullscreen", "");
   iframe.dataset.tab = id;
   $("frames").appendChild(iframe);
   return iframe;
 }
 function newTab(url) {
   const id = ++tabSeq;
-  const tab = { id, iframe: makeIframe(id), title: "New Tab", url: "", frame: null, loading: false };
+  const tab = { id, iframe: makeIframe(id), title: "New Tab", url: "", frame: null, loading: false, icon: "" };
   state.tabs.push(tab);
   activate(id);
   if (url) navigate(tab, url);
@@ -236,7 +297,7 @@ function resetTab(tab) {
   const fresh = makeIframe(tab.id);
   tab.iframe.remove();
   tab.iframe = fresh;
-  tab.frame = null; tab.url = ""; tab.title = "New Tab"; tab.loading = false;
+  tab.frame = null; tab.url = ""; tab.title = "New Tab"; tab.loading = false; tab.icon = "";
   fresh.classList.toggle("active", tab.id === state.active);
   endProgress();
   render();
@@ -279,6 +340,8 @@ function onFrameLoad(tab) {
   try {
     const doc = tab.iframe.contentDocument;
     if (doc && doc.title) tab.title = doc.title;
+    const link = doc && doc.querySelector('link[rel~="icon" i], link[rel="shortcut icon" i]');
+    tab.icon = link && link.href ? link.href : "";
   } catch {}
   if (tab.url) { addHistory(tab.url, tab.title); state.pages++; renderStatus(); }
   endProgress();
@@ -296,7 +359,7 @@ function render() {
     el.setAttribute("aria-selected", String(t.id === state.active));
     const fav = document.createElement("span");
     fav.className = "fav";
-    if (t.frame) { fav.textContent = letterOf(hostOf(t.url)); fav.style.background = `hsl(${hueOf(hostOf(t.url))} 70% 68%)`; }
+    if (t.frame) makeLogo(fav, hostOf(t.url), t.icon);
     else fav.textContent = letterOf(BRAND.logo);
     const title = document.createElement("span");
     title.className = "t";
@@ -358,8 +421,9 @@ function renderFavs() {
     label.className = "fav-label";
     if (fav) {
       const letter = document.createElement("span");
-      letter.className = "letter"; letter.textContent = letterOf(fav.title || hostOf(fav.url));
-      letter.style.background = `hsl(${hueOf(hostOf(fav.url))} 70% 68%)`;
+      letter.className = "letter";
+      makeLogo(letter, hostOf(fav.url));
+      if (!letter.textContent) letter.textContent = letterOf(fav.title || hostOf(fav.url));
       tile.appendChild(letter);
       tile.onclick = () => navigate(currentTab(), fav.url);
       label.textContent = fav.title || hostOf(fav.url);
@@ -462,12 +526,20 @@ function openPanel(kind) {
     }
     f2.append(l2, sw); body.appendChild(f2);
 
+    const f2b = document.createElement("div"); f2b.className = "field";
+    const l2b = document.createElement("label"); l2b.textContent = "Site logos";
+    const cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = state.settings.icons !== false;
+    const cbl = document.createElement("small"); cbl.style.color = "var(--muted)";
+    cbl.textContent = "Fetch tab and favorite logos from DuckDuckGo's icon service when a page doesn't supply one. This sends the site name (not the page) directly, outside the proxy.";
+    cb.onchange = () => { state.settings.icons = cb.checked; LS.set("settings", state.settings); iconCache.clear(); render(); };
+    f2b.append(l2b, cb, cbl); body.appendChild(f2b);
+
     const f3 = document.createElement("div"); f3.className = "field";
     const l3 = document.createElement("label"); l3.textContent = "Wisp server";
     const sel3 = document.createElement("select");
     const cur = state.settings.wisp || "";
     const curKey = (cur === "" || cur === "auto" || state.wispList.includes(cur)) ? cur : "custom";
-    const opts = [["", "Built-in (this site)"], ["auto", "Auto (first listed server to answer)"],
+    const opts = [["auto", "Auto (fastest listed server)"], ["", "Built-in (this site, limited)"],
       ...state.wispList.map((u) => [u, hostOf(u)]), ["custom", "Custom address…"]];
     for (const [v, label] of opts) { const o = document.createElement("option"); o.value = v; o.textContent = label; o.selected = v === curKey; sel3.appendChild(o); }
     const inp = document.createElement("input"); inp.type = "url"; inp.placeholder = "wss://your-wisp-server.example/wisp/";
