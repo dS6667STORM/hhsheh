@@ -3,52 +3,125 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#050805">
-  <title>HALO BROWSER</title>
+  <meta name="theme-color" content="#161617">
+  <title>Holo Browser</title>
   <link rel="stylesheet" href="/css/halo.css">
 </head>
 <body>
+  <!-- icon set (24x24, stroke) -->
+  <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="i-back" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></symbol>
+      <symbol id="i-forward" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></symbol>
+      <symbol id="i-reload" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></symbol>
+      <symbol id="i-home" viewBox="0 0 24 24"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+      <symbol id="i-lock" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+      <symbol id="i-star" viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></symbol>
+      <symbol id="i-bookmark" viewBox="0 0 24 24"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/></symbol>
+      <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></symbol>
+      <symbol id="i-sliders" viewBox="0 0 24 24"><line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/></symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+      <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></symbol>
+      <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+      <symbol id="i-expand" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></symbol>
+      <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/></symbol>
+    </defs>
+  </svg>
+
   <div id="app">
-    <header class="chrome glass">
+    <!-- tab strip -->
+    <header class="strip">
       <div class="tabs" id="tabs" role="tablist"></div>
-      <button class="icon" id="new-tab" title="New tab" aria-label="New tab">+</button>
+      <button class="ibtn" id="new-tab" title="New tab (Ctrl+T)" aria-label="New tab"><svg><use href="#i-plus"/></svg></button>
     </header>
 
-    <div class="toolbar glass">
-      <button class="icon" id="back" title="Back" aria-label="Back">&#8592;</button>
-      <button class="icon" id="forward" title="Forward" aria-label="Forward">&#8594;</button>
-      <button class="icon" id="reload" title="Reload" aria-label="Reload">&#8635;</button>
-      <button class="icon" id="home" title="Home" aria-label="Home">&#8962;</button>
+    <!-- toolbar -->
+    <div class="toolbar">
+      <button class="ibtn" id="back" title="Back" aria-label="Back"><svg><use href="#i-back"/></svg></button>
+      <button class="ibtn" id="forward" title="Forward" aria-label="Forward"><svg><use href="#i-forward"/></svg></button>
+      <button class="ibtn" id="reload" title="Reload" aria-label="Reload"><svg><use href="#i-reload"/></svg></button>
+      <button class="ibtn" id="home" title="Home" aria-label="Home"><svg><use href="#i-home"/></svg></button>
+
       <form id="url-form" class="omnibox" autocomplete="off">
+        <svg class="lead"><use href="#i-lock"/></svg>
         <input id="url" type="text" spellcheck="false" placeholder="Search or enter address" aria-label="Address bar">
-        <button type="button" class="icon small" id="bookmark" title="Bookmark this page" aria-label="Bookmark">&#9734;</button>
+        <button type="submit" class="ibtn sm" aria-label="Go"><svg><use href="#i-search"/></svg></button>
       </form>
-      <button class="icon" id="open-bookmarks" title="Bookmarks" aria-label="Bookmarks">&#9733;</button>
-      <button class="icon" id="open-history" title="History" aria-label="History">&#9719;</button>
-      <button class="icon" id="open-settings" title="Settings" aria-label="Settings">&#9881;</button>
-      <button class="icon" id="fullscreen" title="Fullscreen" aria-label="Fullscreen">&#9974;</button>
+
+      <button class="pill" id="engine-pill" title="Proxy engine status"><i class="dot"></i><span id="engine-pill-text">Starting</span></button>
+      <button class="ibtn" id="bookmark" title="Bookmark this page" aria-label="Bookmark this page"><svg><use href="#i-star"/></svg></button>
+      <button class="ibtn" id="open-bookmarks" title="Bookmarks" aria-label="Bookmarks"><svg><use href="#i-bookmark"/></svg></button>
+      <button class="ibtn" id="open-history" title="History" aria-label="History"><svg><use href="#i-clock"/></svg></button>
+      <button class="ibtn" id="fullscreen" title="Fullscreen" aria-label="Fullscreen"><svg><use href="#i-expand"/></svg></button>
+      <button class="ibtn" id="open-settings" title="Settings" aria-label="Settings"><svg><use href="#i-sliders"/></svg></button>
       <div class="progress" id="progress"></div>
     </div>
 
     <main id="viewport">
       <section id="newtab" class="newtab">
-        <h1 class="logo">HALO<span>BROWSER</span></h1>
+        <div class="status-chip" id="status-chip"><i class="dot"></i><span id="status-chip-text">Starting engine</span></div>
+
+        <div class="hero">
+          <h1 class="logo" id="logo">HALO</h1>
+          <h2 class="brand" id="brand">Holo Browser</h2>
+        </div>
+
         <form id="home-form" class="omnibox big" autocomplete="off">
-          <input id="home-input" type="text" spellcheck="false" placeholder="Search or enter address" aria-label="Search">
+          <svg class="lead"><use href="#i-search"/></svg>
+          <input id="home-input" type="text" spellcheck="false" placeholder="Search privately or enter address" aria-label="Search">
         </form>
-        <div class="quick" id="quick"></div>
-        <p class="status" id="status">Starting proxy engine&hellip;</p>
+
+        <div class="favs" id="favs" aria-label="Favorites"></div>
+
+        <section class="report" id="report">
+          <button class="report-head" id="report-toggle" aria-expanded="true" aria-controls="report-body">
+            <svg class="shield"><use href="#i-shield"/></svg>
+            <span>Connection report</span>
+            <svg class="chev"><use href="#i-chevron"/></svg>
+          </button>
+          <div class="report-body" id="report-body">
+            <div class="report-line"><b id="rep-big">Starting proxy engine…</b></div>
+            <dl class="report-grid">
+              <dt>Engine</dt><dd id="rep-engine">Starting…</dd>
+              <dt>Backend</dt><dd id="rep-wisp">Checking…</dd>
+              <dt>Pages opened</dt><dd id="rep-pages">0</dd>
+            </dl>
+            <p class="report-note" id="rep-note" hidden></p>
+            <button class="btn ghost" id="rep-retry" hidden>Retry engine</button>
+          </div>
+        </section>
+
+        <button class="customize" id="customize"><svg><use href="#i-pencil"/></svg><span>Customize</span></button>
       </section>
       <div id="frames"></div>
     </main>
 
-    <aside id="panel" class="panel glass" hidden>
-      <div class="panel-head"><h2 id="panel-title"></h2><button class="icon small" id="panel-close" aria-label="Close panel">&times;</button></div>
+    <aside id="panel" class="panel" hidden>
+      <div class="panel-head"><h2 id="panel-title"></h2><button class="ibtn sm" id="panel-close" aria-label="Close panel"><svg><use href="#i-x"/></svg></button></div>
       <div id="panel-body"></div>
     </aside>
+
+    <dialog id="fav-dialog" class="dialog">
+      <form method="dialog" id="fav-form">
+        <h3>Add favorite</h3>
+        <label>Name<input id="fav-name" type="text" maxlength="24" placeholder="DuckDuckGo" autocomplete="off"></label>
+        <label>Address<input id="fav-url" type="text" placeholder="duckduckgo.com" required spellcheck="false" autocomplete="off"></label>
+        <div class="dialog-actions">
+          <button type="button" class="btn ghost" id="fav-cancel">Cancel</button>
+          <button type="submit" class="btn" value="save">Save</button>
+        </div>
+      </form>
+    </dialog>
+
+    <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
   </div>
 
-  <script src="/scram/scramjet.all.js"></script>
+  <!-- Scramjet browser bundles (globals: $scramjet, $scramjetController, LibcurlTransport) -->
+  <script src="/scramjet/scramjet.js"></script>
+  <script src="/controller/controller.api.js"></script>
+  <script src="/libcurl/index.js"></script>
   <script type="module" src="/js/app.js"></script>
 </body>
 </html>
