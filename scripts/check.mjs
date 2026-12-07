@@ -6,6 +6,9 @@ const required = [
   "public/sw.js",
   "public/js/app.js",
   "public/js/wisp-picker.js",
+  "public/js/games-core.js",
+  "public/js/games-ui.js",
+  "public/games/games.json", // run `npm run games` to rebuild it from data/*.csv
   "public/js/cache-policy.js", // imported by sw.js: if it is missing the service worker fails to install
   "public/_headers",
   "public/css/halo.css",
