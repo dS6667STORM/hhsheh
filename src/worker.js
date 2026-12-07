@@ -88,8 +88,10 @@ export default {
       out.headers.set("Service-Worker-Allowed", "/");
       out.headers.set("Cache-Control", "no-cache");
     } else if (/^\/(scramjet|controller|libcurl)\//.test(url.pathname)) {
-      // Big, rarely-changing proxy bundles: cache hard so repeat visits start instantly.
-      out.headers.set("Cache-Control", "public, max-age=2592000, stale-while-revalidate=7776000");
+      // NOTE: matching static files are served without running this Worker (asset-first routing), so
+      // public/_headers is what actually sets these. Kept in sync here for paths that do reach the
+      // Worker or if run_worker_first is ever enabled.
+      out.headers.set("Cache-Control", "public, max-age=600, stale-while-revalidate=2592000");
     } else if (url.pathname === "/wisp-servers.json") {
       out.headers.set("Cache-Control", "public, max-age=300, stale-while-revalidate=86400");
     }
