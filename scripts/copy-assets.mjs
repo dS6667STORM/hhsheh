@@ -1,8 +1,12 @@
 // scripts/copy-assets.mjs
-// Copies the Scramjet / bare-mux / epoxy browser bundles from node_modules into public/.
+// Copies the Scramjet browser bundles from node_modules into public/, using the layout
+// documented in Scramjet's "Install into an existing app" guide (Option B, no bundler):
+//   public/scramjet/    <- @mercuryworkshop/scramjet/dist
+//   public/controller/  <- @mercuryworkshop/scramjet-controller/dist
+//   public/libcurl/     <- @mercuryworkshop/libcurl-transport/dist
 //
-// Packages are located by reading node_modules on disk instead of using require.resolve(),
-// so a package's "exports" map can never cause ERR_PACKAGE_PATH_NOT_EXPORTED.
+// Packages are located by reading node_modules on disk (not require.resolve), so a package's
+// "exports" map can never cause ERR_PACKAGE_PATH_NOT_EXPORTED.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -10,33 +14,47 @@ import { fileURLToPath } from "node:url";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-// What to copy. `files` are the files the app needs; they are verified after copying.
 const TARGETS = [
   {
     pkg: "@mercuryworkshop/scramjet",
-    out: "public/scram",
-    files: ["scramjet.all.js", "scramjet.sync.js", "scramjet.wasm.wasm"],
+    out: "public/scramjet",
+    files: ["scramjet.js", "scramjet.wasm"],
   },
   {
-    pkg: "@mercuryworkshop/bare-mux",
-    out: "public/baremux",
-    files: ["index.mjs", "worker.js"],
+    pkg: "@mercuryworkshop/scramjet-controller",
+    out: "public/controller",
+    files: ["controller.api.js", "controller.inject.js", "controller.sw.js"],
   },
   {
-    pkg: "@mercuryworkshop/epoxy-transport",
-    out: "public/epoxy",
-    files: ["index.mjs"],
+    pkg: "@mercuryworkshop/libcurl-transport",
+    out: "public/libcurl",
+    files: ["index.js"],
   },
 ];
 
+// Look in node_modules, then one level of nested node_modules (npm/bun may nest a dependency
+// such as the scramjet core under the controller instead of hoisting it).
 function findPackageDir(name) {
-  let dir = repoRoot;
-  while (true) {
-    const candidate = path.join(dir, "node_modules", ...name.split("/"));
+  const rel = name.split("/");
+  const roots = [path.join(repoRoot, "node_modules")];
+  const scan = (nm) => {
+    let entries = [];
+    try { entries = fs.readdirSync(nm, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      if (!e.isDirectory() || e.name.startsWith(".")) continue;
+      if (e.name.startsWith("@")) {
+        for (const s of fs.readdirSync(path.join(nm, e.name), { withFileTypes: true })) {
+          if (s.isDirectory()) roots.push(path.join(nm, e.name, s.name, "node_modules"));
+        }
+      } else {
+        roots.push(path.join(nm, e.name, "node_modules"));
+      }
+    }
+  };
+  scan(roots[0]);
+  for (const root of roots) {
+    const candidate = path.join(root, ...rel);
     if (fs.existsSync(path.join(candidate, "package.json"))) return candidate;
-    const parent = path.dirname(dir);
-    if (parent === dir) break;
-    dir = parent;
   }
   throw new Error(`Package "${name}" is not in node_modules. Run the install step first.`);
 }
@@ -56,11 +74,7 @@ function searchFile(dir, filename) {
 }
 
 function listDir(dir) {
-  try {
-    return fs.readdirSync(dir).join(", ");
-  } catch {
-    return "(unreadable)";
-  }
+  try { return fs.readdirSync(dir).join(", "); } catch { return "(unreadable)"; }
 }
 
 for (const { pkg, out, files } of TARGETS) {
@@ -71,12 +85,8 @@ for (const { pkg, out, files } of TARGETS) {
   fs.rmSync(outDir, { recursive: true, force: true });
   fs.mkdirSync(outDir, { recursive: true });
 
-  // 1) copy the whole dist/ folder when it exists
-  if (fs.existsSync(distDir)) {
-    fs.cpSync(distDir, outDir, { recursive: true });
-  }
+  if (fs.existsSync(distDir)) fs.cpSync(distDir, outDir, { recursive: true });
 
-  // 2) make sure every required file is present; look for it elsewhere in the package if not
   for (const file of files) {
     const target = path.join(outDir, file);
     if (fs.existsSync(target)) continue;
