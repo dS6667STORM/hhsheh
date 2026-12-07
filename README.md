@@ -28,7 +28,7 @@ npm install
 npm run build     # copies Scramjet / controller / libcurl into public/ and checks files
 ```
 
-1. **Wisp backend** (optional, recommended for full site coverage; VPS): `cd Deploy && WISP_SHARED_SECRET=<long random> docker compose up -d`, then run Caddy with `Deploy/Caddyfile` for TLS (edit the hostname).
+1. **Wisp backend** (optional, recommended for full site coverage; VPS): `cd Deploy && WISP_SHARED_SECRET=<long random> docker compose up -d` (builds the fast Node Wisp server in `Deploy/wisp-node/`; local test: 20 MB relayed in ~75 ms), then run Caddy with `Deploy/Caddyfile` for TLS (edit the hostname).
 2. **Secrets** (only needed for an external Wisp server; never committed). In the Cloudflare dashboard (Worker → Settings → Variables and Secrets) or with Wrangler:
    ```bash
    npx wrangler secret put WISP_ORIGIN         # wss://wisp-origin.example.com/
@@ -47,7 +47,37 @@ Local dev: copy `.dev.vars.example` to `.dev.vars`, run a Wisp server locally, t
 | `public/` | UI (`index.html`, `css/`, `js/app.js`) and `sw.js` |
 | `public/scramjet`, `public/controller`, `public/libcurl` | **Generated** by `scripts/copy-assets.mjs` from `node_modules` |
 | `src/worker.js` | Worker: serves assets, gates and forwards `/wisp/` |
-| `scripts/` | `copy-assets.mjs` (copies bundles), `check.mjs` (verifies them) |
+| `public/_headers` | Cache headers for static files (the Worker does not run for these; see Performance) |
+| `public/js/wisp-picker.js` | Chooses the Wisp server from measured latency, with memory and anti-flapping rules |
+| `public/js/cache-policy.js` | What the service worker's asset cache may store |
+| `Deploy/wisp-node/safe-net.mjs` | Private-address blocking and cached DNS for the Node Wisp server |
+| `test/` | `npm test` (Node only, no install needed) |
+| `scripts/` | `copy-assets.mjs` (copies bundles), `check.mjs` (verifies them), `bench.mjs` (before/after benchmark) |
+
+## Performance
+
+Proxied traffic never passes through the Worker: Scramjet and libcurl run in the browser and TLS is
+end to end to the target site, so there is nothing at Cloudflare's edge to cache for proxied pages.
+Speed comes from (1) which Wisp server you use, (2) startup time, (3) the caches below.
+
+- **Static file caching** lives in `public/_headers`. With Cloudflare's default asset-first routing a
+  matching file is served without running `src/worker.js`, so header code in the Worker never reached it.
+  Check after deploying: `curl -sI https://YOUR-SITE/scramjet/scramjet.wasm | grep -i cache-control`.
+- **Wisp server choice** (`wisp-picker.js`): measured time to the server's first Wisp packet, remembered
+  per server. Servers are probed in small waves instead of all at once, your own backend (`WISP_ORIGIN`)
+  gets a head start, and the stored winner only changes when another server is at least 25% and 30 ms
+  faster or the current one keeps failing. It cannot measure throughput or time-to-first-byte of real sites.
+- **Node Wisp server**: hostname lookups are cached for 60 s and shared between parallel connections, and
+  the libuv thread pool is raised so a page opening many connections doesn't queue on DNS.
+- **Service worker cache**: respects `no-cache`, `max-age=0`, `Vary: Cookie/Authorization` and
+  `Authorization` requests, and trims occasionally instead of listing every entry on each store.
+
+Measure your own deployment before and after any change:
+
+```bash
+npm run bench -- run --base https://YOUR-SITE --paths /,/scramjet/scramjet.wasm --runs 20 --out before.json
+npm run bench -- compare before.json after.json
+```
 
 ## Security controls
 

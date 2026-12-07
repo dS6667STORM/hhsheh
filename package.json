@@ -9,7 +9,9 @@
     "dev": "npm run prepare:assets && wrangler dev",
     "build": "npm run prepare:assets && node scripts/check.mjs",
     "deploy": "npm run build && wrangler deploy",
-    "check": "node scripts/check.mjs"
+    "check": "node scripts/check.mjs",
+    "test": "node --test test/*.test.mjs",
+    "bench": "node scripts/bench.mjs"
   },
   "dependencies": {
     "@mercuryworkshop/libcurl-transport": "latest",
