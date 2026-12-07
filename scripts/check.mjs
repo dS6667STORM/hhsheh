@@ -5,6 +5,9 @@ const required = [
   "public/index.html",
   "public/sw.js",
   "public/js/app.js",
+  "public/js/wisp-picker.js",
+  "public/js/cache-policy.js", // imported by sw.js: if it is missing the service worker fails to install
+  "public/_headers",
   "public/css/halo.css",
   "public/scramjet/scramjet.js",
   "public/scramjet/scramjet.wasm",
