@@ -124,7 +124,7 @@ svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .empty{color:var(--muted);text-align:center;padding:28px}
 .field{display:flex;flex-direction:column;gap:6px;margin-bottom:12px}
 .field>label{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.06em}
-.field select,.dialog input{background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:10px;font:inherit}
+.field select,.field input,.dialog input{background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:10px;font:inherit}
 .swatches{display:flex;gap:10px}
 .swatch{width:34px;height:34px;border-radius:50%;border:2px solid transparent;padding:0}
 .swatch[aria-pressed="true"]{border-color:var(--text)}
