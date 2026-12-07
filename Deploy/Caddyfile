@@ -1,0 +1,9 @@
+# TLS terminator in front of the Wisp server. Point wisp-origin.example.com at your VPS.
+# Only requests carrying the shared secret (added by the Cloudflare Worker) are forwarded.
+wisp-origin.example.com {
+	@authorized header X-Halo-Secret {env.WISP_SHARED_SECRET}
+	handle @authorized {
+		reverse_proxy 127.0.0.1:4200
+	}
+	respond 403
+}

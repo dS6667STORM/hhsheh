@@ -1,0 +1,14 @@
+# Wisp backend for HALO BROWSER (run on any small VPS; put it behind TLS).
+# wisp-python blocks loopback/private ranges by default (do NOT pass --allow-private / --allow-loopback).
+services:
+  wisp:
+    image: python:3.12-slim
+    restart: unless-stopped
+    command: >
+      sh -c "pip install --no-cache-dir wisp-python &&
+             python3 -m wisp.server --host 0.0.0.0 --port 4200 --limits --block-udp"
+    ports:
+      - "127.0.0.1:4200:4200"
+    read_only: false
+    mem_limit: 512m
+    cpus: 1.0
