@@ -3,6 +3,9 @@
 // Globals provided by the <script> tags in index.html:
 //   $scramjetController (controller.api.js), LibcurlTransport (libcurl/index.js)
 
+import { createGamesUI } from "/js/games-ui.js";
+import { prepareHtml, isJsdelivrHtml, parseCommand } from "/js/games-core.js";
+
 const BRAND = { logo: "HALO", name: "Holo Browser" };
 
 const $ = (id) => document.getElementById(id);
@@ -21,7 +24,7 @@ const ACCENTS = { lime: "#b6ff3c", cyan: "#3cd8ff", violet: "#a78bfa", amber: "#
 const MAX_FAVS = 5;
 
 const state = {
-  settings: { engine: "duckduckgo", accent: "lime", wisp: "auto", icons: true, ...LS.get("settings", {}) },
+  settings: { engine: "duckduckgo", accent: "lime", wisp: "auto", icons: true, turbo: false, ...LS.get("settings", {}) },
   bookmarks: LS.get("bookmarks", []),
   history: LS.get("history", []),
   favorites: LS.get("favorites", []),
@@ -162,7 +165,9 @@ function customWisp() {
 }
 state.wispList = [];
 state.wispUsed = "";
-const wispListReady = fetch("/wisp-servers.json", { cache: "no-store" }).then((r) => r.json())
+// Default cache mode on purpose: index.html preloads this file, and a no-store fetch ignores the preload
+// (the file was downloaded twice on every start).
+const wispListReady = fetch("/wisp-servers.json").then((r) => r.json())
   .then((a) => { state.wispList = (Array.isArray(a) ? a : []).filter(validWisp); }).catch(() => {});
 
 // Opens a websocket and resolves with latency in ms once the server's first Wisp packet arrives, else null.
@@ -179,25 +184,19 @@ function probeWisp(url, ms = 6000, cancel) {
     ws.onerror = ws.onclose = () => end(false);
   });
 }
-// First listed server to answer wins and every other probe is aborted at once (no 30 stray sockets).
-function autoWisp() {
-  return new Promise((resolve) => {
-    let left = state.wispList.length;
-    if (!left) return resolve("");
-    const cancel = [];
-    for (const u of state.wispList) probeWisp(u, 3500, cancel).then((ms) => {
-      if (ms !== null) { resolve(u); for (const c of cancel) c(); }
-      else if (--left === 0) resolve("");
-    });
-  });
-}
-async function checkWisp() {
+// Server choice lives in wisp-picker.js: staged probing (not every listed server at once), remembered
+// measurements, and a winner that only changes when another server is clearly faster.
+const picker = window.HaloWispPicker.create({ store: LS, probe: probeWisp });
+
+// /healthz is fetched once and shared by startup (is your own backend configured?) and the connection report.
+let healthzP = null;
+const getHealth = (fresh) => (!fresh && healthzP) ||
+  (healthzP = fetch("/healthz", { cache: "no-store" }).then((r) => r.json()).catch(() => null));
+
+async function checkWisp(fresh) {
   if (state.wispUsed) { state.wisp = { configured: true, mode: "custom", host: hostOf(state.wispUsed) }; renderStatus(); return; }
-  try {
-    const r = await fetch("/healthz", { cache: "no-store" });
-    const j = await r.json();
-    state.wisp = { configured: Boolean(j && j.wisp), mode: (j && j.mode) || "" };
-  } catch { state.wisp = { configured: null, mode: "" }; }
+  const j = await getHealth(fresh);
+  state.wisp = j ? { configured: Boolean(j.wisp), mode: j.mode || "" } : { configured: null, mode: "" };
   renderStatus();
 }
 
@@ -221,33 +220,37 @@ async function initProxy() {
     })();
     const wispP = (async () => {
       await wispListReady;
-      let wisp = (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/wisp/";
+      const own = (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/wisp/";
       state.wispUsed = "";
       if (state.settings.wisp === "auto") {
-        const best = LS.get("wispBest", null);
-        if (best && state.wispList.includes(best.url) && Date.now() - best.at < 24 * 3600e3) {
-          // Reuse the last winner instantly (no probe wait); verify it in the background.
-          state.wispUsed = best.url;
-          // Once an hour, quietly re-race the list so the next load uses whichever server is fastest right now.
-          if (Date.now() - best.at > 3600e3) autoWisp().then((u) => { if (u) LS.set("wispBest", { url: u, at: Date.now() }); });
-          probeWisp(best.url, 4000).then((ms) => {
-            if (ms !== null) return;
-            LS.set("wispBest", null);
-            if (state.pages === 0) location.reload(); else toast("Your Wisp server stopped answering. Reload to pick another.");
-          });
-        } else {
-          state.wispUsed = await autoWisp();
-          if (state.wispUsed) LS.set("wispBest", { url: state.wispUsed, at: Date.now() });
-          else toast("No listed Wisp server answered. Using the built-in one.");
-        }
+        // Your own backend (WISP_ORIGIN) joins the race with a head start. The built-in Worker one stays the fallback.
+        const j = await withTimeout(getHealth(), 2500, "healthz timeout").catch(() => null);
+        const ownBackend = Boolean(j && j.mode === "origin");
+        const urls = ownBackend ? [own, ...state.wispList] : state.wispList;
+        const pick = await picker.choose(urls, { prefer: ownBackend ? [own] : [] });
+        if (pick.url) {
+          state.wispUsed = pick.url === own ? "" : pick.url;
+          // A stored winner is used instantly; confirm it in the background.
+          if (pick.source === "cached" && pick.url !== own) {
+            picker.verify(pick.url).then((ok) => {
+              if (ok) return;
+              if (state.pages === 0) location.reload(); else toast("Your Wisp server stopped answering. Reload to pick another.");
+            });
+          }
+          // About hourly: a small background re-check that applies from the next load.
+          if (pick.needsRecheck) picker.recheck(urls);
+        } else toast("No listed Wisp server answered. Using the built-in one.");
       } else state.wispUsed = customWisp();
-      return state.wispUsed || wisp;
+      return state.wispUsed || own;
     })();
     const [sw, wisp] = await Promise.all([swP, wispP]);
     step = "Creating controller";
     const { Controller } = window.$scramjetController;
     const transport = new window.LibcurlTransport.LibcurlClient({ wisp });
-    const controller = new Controller({ serviceworker: sw, transport });
+    // Turbo trims Scramjet's per-script bookkeeping (source-map tracking and stack-trace cleaning):
+    // less CPU and memory on heavy pages like YouTube, at the cost of some page-compatibility polish.
+    const scramjetConfig = state.settings.turbo ? { flags: { sourcemaps: false, cleanErrors: false } } : {};
+    const controller = new Controller({ serviceworker: sw, transport, scramjetConfig });
     await withTimeout(controller.wait(), 15000, "The controller did not respond within 15 seconds.");
 
     state.controller = controller;
@@ -272,7 +275,7 @@ function makeIframe(id) {
 }
 function newTab(url) {
   const id = ++tabSeq;
-  const tab = { id, iframe: makeIframe(id), title: "New Tab", url: "", frame: null, loading: false, icon: "" };
+  const tab = { id, iframe: makeIframe(id), title: "New Tab", url: "", frame: null, loading: false, icon: "", games: false };
   state.tabs.push(tab);
   activate(id);
   if (url) navigate(tab, url);
@@ -297,14 +300,15 @@ function resetTab(tab) {
   const fresh = makeIframe(tab.id);
   tab.iframe.remove();
   tab.iframe = fresh;
-  tab.frame = null; tab.url = ""; tab.title = "New Tab"; tab.loading = false; tab.icon = "";
+  tab.frame = null; tab.url = ""; tab.title = "New Tab"; tab.loading = false; tab.icon = ""; tab.games = false;
   fresh.classList.toggle("active", tab.id === state.active);
   endProgress();
   render();
 }
 
-function navigate(tab, input) {
+function navigate(tab, input, title) {
   if (!tab) return;
+  if (runCommand(input)) return;
   const url = toUrl(input);
   if (!url) { toast("That address isn't valid. Only http and https are supported."); return; }
   if (!state.ready) {
@@ -318,9 +322,10 @@ function navigate(tab, input) {
       tab.frame = state.controller.createFrame(tab.iframe);
       tab.iframe.addEventListener("load", () => onFrameLoad(tab));
     }
+    tab.games = false; tab.rewrote = false;
     tab.loading = true;
     tab.url = url;
-    tab.title = hostOf(url);
+    tab.title = title || hostOf(url);
     render();
     startProgress();
     tab.frame.go(url);
@@ -339,6 +344,13 @@ function onFrameLoad(tab) {
   tab.url = realUrl(tab);
   try {
     const doc = tab.iframe.contentDocument;
+    // jsDelivr can serve game .html files as text/plain, which would show the source code instead of the game.
+    // Best effort: re-write that text into a real document (with a <base> so relative files still load).
+    if (doc && doc.contentType === "text/plain" && isJsdelivrHtml(tab.url) && !tab.rewrote && doc.body && doc.body.textContent) {
+      tab.rewrote = true;
+      const src = doc.body.textContent, at = tab.url;
+      doc.open(); doc.write(prepareHtml(src, at)); doc.close();
+    }
     if (doc && doc.title) tab.title = doc.title;
     const link = doc && doc.querySelector('link[rel~="icon" i], link[rel="shortcut icon" i]');
     tab.icon = link && link.href ? link.href : "";
@@ -372,7 +384,9 @@ function render() {
     bar.appendChild(el);
   }
   const tab = currentTab();
-  $("newtab").classList.toggle("hidden", !!(tab && tab.frame));
+  $("newtab").classList.toggle("hidden", !!(tab && (tab.frame || tab.games)));
+  $("games").classList.toggle("hidden", !(tab && tab.games && !tab.frame));
+  $("open-games").classList.toggle("on", !!(tab && tab.games && !tab.frame));
   if (document.activeElement !== $("url")) $("url").value = tab && tab.frame ? tab.url : "";
   $("bookmark").classList.toggle("on", !!(tab && state.bookmarks.some((b) => b.url === tab.url)));
   $("back").disabled = $("forward").disabled = $("reload").disabled = !(tab && tab.frame);
@@ -534,6 +548,15 @@ function openPanel(kind) {
     cb.onchange = () => { state.settings.icons = cb.checked; LS.set("settings", state.settings); iconCache.clear(); render(); };
     f2b.append(l2b, cb, cbl); body.appendChild(f2b);
 
+    const f2c = document.createElement("div"); f2c.className = "field";
+    const l2c = document.createElement("label"); l2c.textContent = "Turbo mode (experimental)";
+    const tb = document.createElement("input"); tb.type = "checkbox"; tb.checked = !!state.settings.turbo;
+    const tbl = document.createElement("small"); tbl.style.color = "var(--muted)";
+    tbl.textContent = "Cuts Scramjet's per-script overhead for faster, lighter pages. If a site breaks, turn it off. Applies after reload.";
+    const tbs = document.createElement("button"); tbs.className = "btn ghost"; tbs.textContent = "Apply and reload";
+    tbs.onclick = () => { state.settings.turbo = tb.checked; LS.set("settings", state.settings); location.reload(); };
+    f2c.append(l2c, tb, tbl, tbs); body.appendChild(f2c);
+
     const f3 = document.createElement("div"); f3.className = "field";
     const l3 = document.createElement("label"); l3.textContent = "Wisp server";
     const sel3 = document.createElement("select");
@@ -573,6 +596,29 @@ function openPanel(kind) {
   panel.hidden = false;
 }
 
+/* ---------- games ---------- */
+// Every game opens through the proxy, the same way as typing its address in the bar.
+const games = createGamesUI({
+  root: $("games"), LS, svgIcon, toast,
+  onOpen: (game, url) => { const t = currentTab(); if (t) navigate(t, url, game.name); },
+});
+function openGames(query) {
+  let tab = currentTab();
+  if (!tab || tab.frame) tab = newTab();   // keep the page or game that is running in its own tab
+  tab.games = true; tab.title = "Games";
+  render();
+  games.show(typeof query === "string" ? query : undefined);
+}
+
+// Address-bar commands (also work from the new-tab search box, favorites and bookmarks): halo//games [search]
+function runCommand(input) {
+  const cmd = parseCommand(input);
+  if (!cmd) return false;
+  if (cmd.name === "games") openGames(cmd.arg);
+  else toast("Unknown command. Try halo//games");
+  return true;
+}
+
 /* ---------- wiring ---------- */
 $("new-tab").onclick = () => newTab();
 $("url-form").onsubmit = (e) => { e.preventDefault(); navigate(currentTab(), $("url").value); $("url").blur(); };
@@ -587,6 +633,8 @@ $("bookmark").onclick = toggleBookmark;
 $("open-bookmarks").onclick = () => openPanel("bookmarks");
 $("open-history").onclick = () => openPanel("history");
 $("open-settings").onclick = () => openPanel("settings");
+$("open-games").onclick = () => openGames();
+$("home-games").onclick = () => openGames();
 $("customize").onclick = () => openPanel("settings");
 $("panel-close").onclick = () => ($("panel").hidden = true);
 $("fullscreen").onclick = () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.(); };
@@ -595,9 +643,9 @@ $("report-toggle").onclick = () => {
   $("report-toggle").setAttribute("aria-expanded", String(open));
   $("report-body").hidden = !open;
 };
-$("rep-retry").onclick = () => { initProxy().then(checkWisp); };
+$("rep-retry").onclick = () => { initProxy().then(() => checkWisp(true)); };
 $("engine-pill").onclick = () => {
-  if (state.engine.phase === "error") { toast("Retrying the proxy engine…"); initProxy().then(checkWisp); return; }
+  if (state.engine.phase === "error") { toast("Retrying the proxy engine…"); initProxy().then(() => checkWisp(true)); return; }
   toast($("rep-big").textContent);
 };
 document.addEventListener("keydown", (e) => {
