@@ -13,7 +13,13 @@ Browser ──HTTPS──▶ Cloudflare Worker
   └─ libcurl transport ──WebSocket (Wisp)──▶ Worker ──▶ your Wisp server ──▶ target site
 ```
 
-Scramjet rewrites pages inside the visitor's browser, which Cloudflare serves fine. What a Worker **cannot** do is be the Wisp server that opens arbitrary outbound TCP connections, so `/wisp/` is forwarded to a small Wisp server you host (`Deploy/`, any ~$5 VPS). Until `WISP_ORIGIN` is set, the app loads and the engine starts, but pages will not load. The new-tab page's **Connection report** says whether the backend is configured.
+Scramjet rewrites pages inside the visitor's browser, which Cloudflare serves fine. `/wisp/` has three possible backends, checked in this order:
+
+1. **Listed / custom server (default: Auto)** – pick one from `public/wisp-servers.json` (edit that file to change the list), choose *Auto* (first to answer), or enter your own `wss://` address in Customize → *Wisp server*. Per browser; bypasses the Worker. *Test listed servers* shows which are alive.
+2. **External server** – `WISP_ORIGIN` secret set: the Worker forwards `/wisp/` to a Wisp server you host (`Deploy/`, any ~$5 VPS). Best compatibility.
+3. **Built-in (fallback)** – no secret set: `src/wisp.js` runs a Wisp v1 server inside the Worker using `cloudflare:sockets`. Works with zero extra hosting, but Cloudflare's limits apply: TCP only (no UDP), and Workers generally can't reach sites that are themselves behind Cloudflare. Per-session stream cap and port allow-list are set by `WISP_MAX_STREAMS` (default 100) and `WISP_ALLOWED_PORTS` (default `80,443,8080,8443`).
+
+The new-tab page's **Connection report** shows which backend is active.
 
 ## Setup
 
@@ -22,8 +28,8 @@ npm install
 npm run build     # copies Scramjet / controller / libcurl into public/ and checks files
 ```
 
-1. **Wisp backend** (VPS): `cd Deploy && WISP_SHARED_SECRET=<long random> docker compose up -d`, then run Caddy with `Deploy/Caddyfile` for TLS (edit the hostname).
-2. **Secrets** (never committed). In the Cloudflare dashboard (Worker → Settings → Variables and Secrets) or with Wrangler:
+1. **Wisp backend** (optional, recommended for full site coverage; VPS): `cd Deploy && WISP_SHARED_SECRET=<long random> docker compose up -d`, then run Caddy with `Deploy/Caddyfile` for TLS (edit the hostname).
+2. **Secrets** (only needed for an external Wisp server; never committed). In the Cloudflare dashboard (Worker → Settings → Variables and Secrets) or with Wrangler:
    ```bash
    npx wrangler secret put WISP_ORIGIN         # wss://wisp-origin.example.com/
    npx wrangler secret put WISP_SHARED_SECRET  # same value as the VPS

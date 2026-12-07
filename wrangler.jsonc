@@ -21,7 +21,7 @@
     // The Worker's own hostname is always allowed, so this can stay empty.
     "ALLOWED_HOSTS": "",
     // Max new Wisp connections per client IP per minute (per Worker isolate).
-    "WISP_RATE_PER_MINUTE": "30"
+    "WISP_RATE_PER_MINUTE": "120"
   }
 
   // Secrets (set with `wrangler secret put <NAME>` or in the dashboard, never commit):
