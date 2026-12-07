@@ -51,7 +51,7 @@ async function handleWisp(request, env) {
     return new Response("Forbidden origin", { status: 403 });
   }
   const ip = clientIp(request);
-  const limit = parseInt(env.WISP_RATE_PER_MINUTE || "30", 10);
+  const limit = parseInt(env.WISP_RATE_PER_MINUTE || "120", 10);
   if (rateLimited(ip, limit)) return new Response("Too many requests", { status: 429, headers: { "Retry-After": "60" } });
   if (env.WISP_LIMITER) {
     const { success } = await env.WISP_LIMITER.limit({ key: ip });
@@ -88,7 +88,10 @@ export default {
       out.headers.set("Service-Worker-Allowed", "/");
       out.headers.set("Cache-Control", "no-cache");
     } else if (/^\/(scramjet|controller|libcurl)\//.test(url.pathname)) {
-      out.headers.set("Cache-Control", "public, max-age=86400");
+      // Big, rarely-changing proxy bundles: cache hard so repeat visits start instantly.
+      out.headers.set("Cache-Control", "public, max-age=2592000, stale-while-revalidate=7776000");
+    } else if (url.pathname === "/wisp-servers.json") {
+      out.headers.set("Cache-Control", "public, max-age=300, stale-while-revalidate=86400");
     }
     return out;
   },

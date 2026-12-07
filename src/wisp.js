@@ -5,7 +5,7 @@
 import { connect } from "cloudflare:sockets";
 
 const T = { CONNECT: 1, DATA: 2, CONTINUE: 3, CLOSE: 4 };
-const BUFFER = 128; // per-stream flow-control window, in packets
+const BUFFER = 512; // per-stream flow-control window, in packets (bigger = higher throughput for video/large files)
 const dec = new TextDecoder();
 
 function pkt(type, id, payload) {
@@ -42,7 +42,7 @@ export function acceptWisp(env, request) {
   server.accept();
 
   const ports = new Set((env.WISP_ALLOWED_PORTS || "80,443,8080,8443").split(",").map((p) => parseInt(p, 10)));
-  const maxStreams = parseInt(env.WISP_MAX_STREAMS || "100", 10);
+  const maxStreams = parseInt(env.WISP_MAX_STREAMS || "400", 10);
   const streams = new Map();
   const send = (u8) => { try { server.send(u8); } catch {} };
 
@@ -57,7 +57,7 @@ export function acceptWisp(env, request) {
   function open(id, host, port) {
     let socket;
     try { socket = connect({ hostname: host, port }); } catch { return send(closePkt(id, 0x42)); }
-    const s = { socket, writer: socket.writable.getWriter(), pending: 0, chain: Promise.resolve() };
+    const s = { socket, writer: socket.writable.getWriter(), pending: 0, done: 0, chain: Promise.resolve() };
     streams.set(id, s);
     socket.opened.catch(() => closeStream(id, 0x42));
     (async () => {
@@ -92,7 +92,11 @@ export function acceptWisp(env, request) {
       s.pending++;
       s.chain = s.chain
         .then(() => s.writer.write(body))
-        .then(() => { s.pending--; send(contPkt(id, Math.max(0, BUFFER - s.pending))); })
+        .then(() => {
+          s.pending--;
+          // Refill the client's window in batches instead of after every packet (fewer messages).
+          if (++s.done >= BUFFER / 4 || s.pending === 0) { s.done = 0; send(contPkt(id, Math.max(0, BUFFER - s.pending))); }
+        })
         .catch(() => closeStream(id, 0x03));
     } else if (type === T.CLOSE) {
       closeStream(id, 0x02, false);
