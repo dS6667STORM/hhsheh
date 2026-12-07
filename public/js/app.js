@@ -21,7 +21,7 @@ const ACCENTS = { lime: "#b6ff3c", cyan: "#3cd8ff", violet: "#a78bfa", amber: "#
 const MAX_FAVS = 5;
 
 const state = {
-  settings: { engine: "duckduckgo", accent: "lime", ...LS.get("settings", {}) },
+  settings: { engine: "duckduckgo", accent: "lime", wisp: "", ...LS.get("settings", {}) },
   bookmarks: LS.get("bookmarks", []),
   history: LS.get("history", []),
   favorites: LS.get("favorites", []),
@@ -30,7 +30,7 @@ const state = {
   controller: null,
   ready: false,
   engine: { phase: "starting", detail: "" },   // starting | ready | error
-  wisp: { configured: undefined },             // undefined = checking, true | false, null = unknown
+  wisp: { configured: undefined, mode: "" },             // undefined = checking, true | false, null = unknown
   pages: 0,
 };
 let tabSeq = 0;
@@ -81,7 +81,8 @@ function renderStatus() {
   const wisp = state.wisp.configured;
   let cls = "pending", pill = "Starting", chip = "Starting engine", big = "Starting proxy engine…";
   let engineTxt = "Starting…";
-  const wispTxt = wisp === true ? "Configured" : wisp === false ? "Not configured" : wisp === null ? "Unknown" : "Checking…";
+  const modeTxt = { builtin: "Built-in (Worker)", origin: "External server", custom: state.wisp.host || "Custom server" }[state.wisp.mode] || "Configured";
+  const wispTxt = wisp === true ? modeTxt : wisp === false ? "Not configured" : wisp === null ? "Unknown" : "Checking…";
   let note = "", noteWarn = false;
 
   if (phase === "ready") {
@@ -117,12 +118,44 @@ function withTimeout(promise, ms, msg) {
     .finally(() => clearTimeout(t));
 }
 
+const validWisp = (u) => /^wss?:\/\/[^\s]+$/i.test(u);
+const normWisp = (u) => (u.endsWith("/") ? u : u + "/");
+function customWisp() {
+  const u = (state.settings.wisp || "").trim();
+  return u && u !== "auto" && validWisp(u) ? normWisp(u) : "";
+}
+state.wispList = [];
+state.wispUsed = "";
+const wispListReady = fetch("/wisp-servers.json", { cache: "no-store" }).then((r) => r.json())
+  .then((a) => { state.wispList = (Array.isArray(a) ? a : []).filter(validWisp); }).catch(() => {});
+
+// Opens a websocket and resolves with latency in ms once the server's first Wisp packet arrives, else null.
+function probeWisp(url, ms = 6000) {
+  return new Promise((resolve) => {
+    const t0 = performance.now(); let ws, done = false;
+    const end = (ok) => { if (done) return; done = true; clearTimeout(timer); try { ws.close(); } catch {} resolve(ok ? Math.round(performance.now() - t0) : null); };
+    const timer = setTimeout(() => end(false), ms);
+    try { ws = new WebSocket(url); } catch { return end(false); }
+    ws.binaryType = "arraybuffer";
+    ws.onmessage = () => end(true);
+    ws.onerror = ws.onclose = () => end(false);
+  });
+}
+// First listed server to answer wins; the rest are closed as they finish.
+function autoWisp() {
+  return new Promise((resolve) => {
+    let left = state.wispList.length;
+    if (!left) return resolve("");
+    for (const u of state.wispList) probeWisp(u).then((ms) => { if (ms !== null) resolve(u); else if (--left === 0) resolve(""); });
+  });
+}
 async function checkWisp() {
+  if (state.wispUsed) { state.wisp = { configured: true, mode: "custom", host: hostOf(state.wispUsed) }; renderStatus(); return; }
   try {
     const r = await fetch("/healthz", { cache: "no-store" });
     const j = await r.json();
-    state.wisp = { configured: Boolean(j && j.wisp) };
-  } catch { state.wisp = { configured: null }; }
+    state.wisp = { configured: Boolean(j && j.wisp), mode: (j && j.mode) || "" };
+  } catch { state.wisp = { configured: null, mode: "" }; }
   renderStatus();
 }
 
@@ -143,7 +176,16 @@ async function initProxy() {
     const sw = navigator.serviceWorker.controller || reg.active;
 
     step = "Creating controller";
-    const wisp = (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/wisp/";
+    step = "Choosing Wisp server";
+    await wispListReady;
+    let wisp = (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/wisp/";
+    state.wispUsed = "";
+    if (state.settings.wisp === "auto") {
+      state.wispUsed = await autoWisp();
+      if (!state.wispUsed) toast("No listed Wisp server answered. Using the built-in one.");
+    } else state.wispUsed = customWisp();
+    if (state.wispUsed) wisp = state.wispUsed;
+    step = "Creating controller";
     const { Controller } = window.$scramjetController;
     const transport = new window.LibcurlTransport.LibcurlClient({ wisp });
     const controller = new Controller({ serviceworker: sw, transport });
@@ -419,6 +461,38 @@ function openPanel(kind) {
       sw.appendChild(b);
     }
     f2.append(l2, sw); body.appendChild(f2);
+
+    const f3 = document.createElement("div"); f3.className = "field";
+    const l3 = document.createElement("label"); l3.textContent = "Wisp server";
+    const sel3 = document.createElement("select");
+    const cur = state.settings.wisp || "";
+    const curKey = (cur === "" || cur === "auto" || state.wispList.includes(cur)) ? cur : "custom";
+    const opts = [["", "Built-in (this site)"], ["auto", "Auto (first listed server to answer)"],
+      ...state.wispList.map((u) => [u, hostOf(u)]), ["custom", "Custom address…"]];
+    for (const [v, label] of opts) { const o = document.createElement("option"); o.value = v; o.textContent = label; o.selected = v === curKey; sel3.appendChild(o); }
+    const inp = document.createElement("input"); inp.type = "url"; inp.placeholder = "wss://your-wisp-server.example/wisp/";
+    inp.value = curKey === "custom" ? cur : ""; inp.autocomplete = "off"; inp.spellcheck = false; inp.hidden = curKey !== "custom";
+    sel3.onchange = () => { inp.hidden = sel3.value !== "custom"; };
+    const out = document.createElement("small"); out.style.whiteSpace = "pre-wrap"; out.style.color = "var(--muted)";
+    const test = document.createElement("button"); test.className = "btn ghost"; test.textContent = "Test listed servers";
+    test.onclick = async () => {
+      if (!state.wispList.length) { out.textContent = "No servers in wisp-servers.json."; return; }
+      test.disabled = true; out.textContent = "Testing…";
+      const res = await Promise.all(state.wispList.map(async (u) => [u, await probeWisp(u)]));
+      res.sort((a, b) => (a[1] ?? 1e9) - (b[1] ?? 1e9));
+      out.textContent = res.map(([u, ms]) => (ms === null ? "✗ " : "✓ ") + hostOf(u) + (ms === null ? "" : " · " + ms + " ms")).join("\n");
+      test.disabled = false;
+    };
+    const save = document.createElement("button"); save.className = "btn ghost"; save.textContent = "Save and reload";
+    save.onclick = () => {
+      const v = sel3.value === "custom" ? inp.value.trim() : sel3.value;
+      if (sel3.value === "custom" && !validWisp(v)) { toast("Use a ws:// or wss:// address."); return; }
+      if (/^ws:\/\//i.test(v) && location.protocol === "https:" && !/^ws:\/\/(localhost|127\.0\.0\.1)/i.test(v)) { toast("This page is HTTPS, so the server must be wss://."); return; }
+      state.settings.wisp = v; LS.set("settings", state.settings); location.reload();
+    };
+    const note = document.createElement("small"); note.style.color = "var(--muted)";
+    note.textContent = "Third-party servers see which hosts you connect to (HTTPS content stays encrypted in your browser) and can be slow, blocked or vanish.";
+    f3.append(l3, sel3, inp, test, out, save, note); body.appendChild(f3);
 
     const reset = document.createElement("button"); reset.className = "btn ghost"; reset.textContent = "Reset proxy engine";
     reset.onclick = async () => { for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister(); location.reload(); };
