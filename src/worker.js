@@ -1,7 +1,9 @@
 // Holo Browser - Cloudflare Worker
 // Serves the static frontend (Scramjet runtime + UI) and gates the /wisp/ websocket
-// that Scramjet's transport uses. Workers cannot host a full Wisp server themselves
-// (outbound arbitrary TCP is restricted), so /wisp/ is forwarded to WISP_ORIGIN.
+// that Scramjet's transport uses. With WISP_ORIGIN set, /wisp/ is forwarded to that server;
+// otherwise the built-in Worker Wisp server (src/wisp.js) handles it.
+
+import { acceptWisp } from "./wisp.js";
 
 const buckets = new Map(); // ip -> { count, resetAt }  (per isolate, best effort)
 
@@ -48,9 +50,6 @@ async function handleWisp(request, env) {
   if (!origin || !allowedHost(env, new URL(origin).host, url.host)) {
     return new Response("Forbidden origin", { status: 403 });
   }
-  if (!env.WISP_ORIGIN) {
-    return new Response("Wisp backend not configured (set WISP_ORIGIN secret)", { status: 503 });
-  }
   const ip = clientIp(request);
   const limit = parseInt(env.WISP_RATE_PER_MINUTE || "30", 10);
   if (rateLimited(ip, limit)) return new Response("Too many requests", { status: 429, headers: { "Retry-After": "60" } });
@@ -58,6 +57,9 @@ async function handleWisp(request, env) {
     const { success } = await env.WISP_LIMITER.limit({ key: ip });
     if (!success) return new Response("Too many requests", { status: 429, headers: { "Retry-After": "60" } });
   }
+
+  // No external Wisp server configured: serve Wisp from inside this Worker (TCP via cloudflare:sockets).
+  if (!env.WISP_ORIGIN) return acceptWisp(env, request);
 
   const target = new URL(env.WISP_ORIGIN);
   target.protocol = target.protocol === "wss:" ? "https:" : "http:";
@@ -75,7 +77,7 @@ export default {
       return handleWisp(request, env);
     }
     if (url.pathname === "/healthz") {
-      return new Response(JSON.stringify({ ok: true, wisp: Boolean(env.WISP_ORIGIN) }), {
+      return new Response(JSON.stringify({ ok: true, wisp: true, mode: env.WISP_ORIGIN ? "origin" : "builtin" }), {
         headers: { "content-type": "application/json", "cache-control": "no-store" },
       });
     }
