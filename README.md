@@ -1,53 +1,58 @@
-# HALO BROWSER
+# Holo Browser
 
-A Scramjet-powered web proxy with a black / neon-lime browser UI, served from Cloudflare Workers on your own domain.
+A Scramjet-powered web proxy with a dark browser UI, served from Cloudflare Workers.
 
-## Architecture (and the one limitation)
+## How it works
 
 ```
-Browser ──HTTPS──▶ Cloudflare Worker (your domain)
-  │                  ├─ static UI + Scramjet runtime (Workers Static Assets)
+Browser ──HTTPS──▶ Cloudflare Worker
+  │                  ├─ static UI + Scramjet files (Workers Static Assets)
   │                  └─ /wisp/  → origin check + rate limit → WISP_ORIGIN
   │
-  ├─ Service worker (public/sw.js) + Scramjet rewrite engine run IN THE BROWSER
-  └─ Epoxy transport ──WebSocket (Wisp)──▶ Worker ──▶ your Wisp server ──▶ target site
+  ├─ Service worker (public/sw.js) + Scramjet controller run IN THE BROWSER
+  └─ libcurl transport ──WebSocket (Wisp)──▶ Worker ──▶ your Wisp server ──▶ target site
 ```
 
-Scramjet's rewriting runs client-side in a service worker, which Cloudflare serves fine. What Workers **cannot** do is act as the Wisp server that opens arbitrary outbound TCP connections for the proxy (Workers restrict outbound sockets, and I could not verify a maintained Workers-native Wisp server). So the Worker forwards `/wisp/` to a small Wisp server you host (`deploy/`, any ~$5 VPS). The frontend and domain stay on Cloudflare; only the Wisp backend is elsewhere.
+Scramjet rewrites pages inside the visitor's browser, which Cloudflare serves fine. What a Worker **cannot** do is be the Wisp server that opens arbitrary outbound TCP connections, so `/wisp/` is forwarded to a small Wisp server you host (`Deploy/`, any ~$5 VPS). Until `WISP_ORIGIN` is set, the app loads and the engine starts, but pages will not load. The new-tab page's **Connection report** says whether the backend is configured.
 
 ## Setup
 
 ```bash
 npm install
-npm run build              # copies Scramjet/bare-mux/epoxy into public/ and checks files
+npm run build     # copies Scramjet / controller / libcurl into public/ and checks files
 ```
 
-1. **Wisp backend** (VPS): `cd deploy && WISP_SHARED_SECRET=<long random> docker compose up -d`, then run Caddy with `deploy/Caddyfile` for TLS (edit the hostname). wisp-python blocks loopback/private ranges by default; do not add `--allow-private`.
-2. **Edit `wrangler.jsonc`**: set your domain in `routes` and `ALLOWED_HOSTS`.
-3. **Secrets** (never committed):
+1. **Wisp backend** (VPS): `cd Deploy && WISP_SHARED_SECRET=<long random> docker compose up -d`, then run Caddy with `Deploy/Caddyfile` for TLS (edit the hostname).
+2. **Secrets** (never committed). In the Cloudflare dashboard (Worker → Settings → Variables and Secrets) or with Wrangler:
    ```bash
-   npx wrangler login
    npx wrangler secret put WISP_ORIGIN         # wss://wisp-origin.example.com/
    npx wrangler secret put WISP_SHARED_SECRET  # same value as the VPS
    ```
-4. **Deploy**: `npm run deploy`. With `custom_domain: true`, Cloudflare creates the DNS record and TLS certificate automatically (your zone must be on your account). Set SSL/TLS mode to "Full (strict)" and enable "Always Use HTTPS".
+3. **Deploy**: Cloudflare runs `npm run build` then `npx wrangler deploy`. The site appears at `https://halo-browser.<your-subdomain>.workers.dev`. To use your own domain, add a `routes` entry in `wrangler.jsonc` (see the comment there).
 
-Local dev: copy `.dev.vars.example` to `.dev.vars`, run the Wisp server locally, then `npm run dev`.
+The Worker name in `wrangler.jsonc` (`halo-browser`) must match the Worker's name in Cloudflare.
+
+Local dev: copy `.dev.vars.example` to `.dev.vars`, run a Wisp server locally, then `npm run dev`.
+
+## Layout
+
+| Path | Contents |
+| --- | --- |
+| `public/` | UI (`index.html`, `css/`, `js/app.js`) and `sw.js` |
+| `public/scramjet`, `public/controller`, `public/libcurl` | **Generated** by `scripts/copy-assets.mjs` from `node_modules` |
+| `src/worker.js` | Worker: serves assets, gates and forwards `/wisp/` |
+| `scripts/` | `copy-assets.mjs` (copies bundles), `check.mjs` (verifies them) |
 
 ## Security controls
 
-- `/wisp/` only accepts websocket upgrades from `ALLOWED_HOSTS` origins, so other sites can't use your backend from a browser.
-- Per-IP rate limit in the Worker (best effort per isolate) plus an optional Cloudflare Rate Limiting binding for global limits.
-- Shared-secret header between Worker and Wisp origin, so the origin can't be used directly.
-- Private/loopback blocking is enforced by the Wisp server defaults (SSRF protection lives there, since that's where connections originate).
-- Client-side URL validation (http/https only). Users' cookies and storage are isolated per browser, because Scramjet runs in each user's own service worker.
-- This is still a public proxy: consider putting Cloudflare Access or Turnstile in front of the site if you don't want open use.
-
-## Testing status
-
-See the delivery notes: static checks were run; the live Scramjet flow has **not** been tested in this environment (no network/package installs, no browser).
+- `/wisp/` only accepts websocket upgrades from the Worker's own hostname (plus any in `ALLOWED_HOSTS`).
+- Per-IP rate limit in the Worker, plus an optional Cloudflare Rate Limiting binding.
+- Shared-secret header between Worker and Wisp origin.
+- Private/loopback blocking is enforced by the Wisp server defaults.
+- Client-side URL validation (http/https only).
+- This is still a public proxy: consider Cloudflare Access or Turnstile in front of it if you don't want open use.
 
 ## Known caveats
 
-- Scramjet is alpha; its API and `dist/` layout change. `public/js/app.js` follows the documented `ScramjetController` / `createFrame` / bare-mux pattern; if `npm run build` or the browser console shows a mismatch, compare with the installed version's docs.
+- Scramjet is alpha; its packages, API and `dist/` layout change. Dependencies use `latest`, so the first successful build is the version that works. If a later build breaks, compare `node_modules/@mercuryworkshop/*/dist` with the file list in `scripts/check.mjs`.
 - Complex sites (logins, DRM video, heavy anti-bot) may not work.
