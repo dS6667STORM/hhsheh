@@ -61,6 +61,7 @@ export function buildCatalog(mainRows, fullRows) {
   const games = [];
   let dropped = 0;
   for (const r of mainRows) {
+    r.url = r.url.replace(/[\u200b-\u200d\u2060\ufeff]/g, ""); // zero-width characters break links
     const name = r.name.trim();
     if (!name || JUNK.test(name) || !/^(https?:\/\/|halo-local:\/games\/halo-os-packs\/)/i.test(r.url)) { dropped++; continue; }
     const genre = r.kind === "emulator" ? "emulator" : r.genre;
