@@ -21,6 +21,17 @@ Scramjet rewrites pages inside the visitor's browser, which Cloudflare serves fi
 
 The new-tab page's **Connection report** shows which backend is active.
 
+### Performance (standard Scramjet)
+
+This build uses the stock Scramjet controller configuration: no Turbo flags or experimental
+compatibility changes. Startup avoids prefetching the large Games catalogue; that file is
+loaded only when the Games section is opened. The service worker caches eligible static assets
+while respecting private/no-cache/authorization responses. The Wisp picker reuses its measured
+fast server and the Node Wisp backend uses TCP_NODELAY and cached DNS lookups.
+
+No proxy can promise that every website works or guarantee a fixed speed percentage. Site
+blocking, DRM, browser APIs, destination latency, and the hosting provider all affect results.
+
 ## Setup
 
 ```bash
@@ -49,10 +60,26 @@ Local dev: copy `.dev.vars.example` to `.dev.vars`, run a Wisp server locally, t
 | `src/worker.js` | Worker: serves assets, gates and forwards `/wisp/` |
 | `public/_headers` | Cache headers for static files (the Worker does not run for these; see Performance) |
 | `public/js/wisp-picker.js` | Chooses the Wisp server from measured latency, with memory and anti-flapping rules |
+| `public/js/games-ui.js`, `games-core.js` | Games page, and its search/catalogue code (also used by the tests) |
+| `public/games/games.json` | **Generated** by `npm run games` from `data/*.csv` |
 | `public/js/cache-policy.js` | What the service worker's asset cache may store |
 | `Deploy/wisp-node/safe-net.mjs` | Private-address blocking and cached DNS for the Node Wisp server |
 | `test/` | `npm test` (Node only, no install needed) |
 | `scripts/` | `copy-assets.mjs` (copies bundles), `check.mjs` (verifies them), `bench.mjs` (before/after benchmark) |
+
+## Games
+
+Type **`halo//games`** in the address bar or the new-tab search box (add a search: `halo//games slope`), use the gamepad button in the toolbar, or **Game library** on the new-tab page to open a searchable library of ~9,000 games.
+Search ignores punctuation (`1v1lol` finds `1v1.LOL`), you can filter by source, star favorites, and see recents.
+
+**Every game opens through the Scramjet proxy**, exactly as if you had typed its address in the bar. Nothing from a game is
+fetched directly by the page. The list itself (`/games/games.json`) is a static file on your own site.
+
+- **Doesn't load?** Many games exist in several copies. A `×N` badge on the tile opens the next copy; the app remembers which copy you used last.
+- **jsDelivr `.html` links**: jsDelivr can serve HTML as plain text. If a game arrives that way, `app.js` rewrites it into a real page
+  (with a `<base>` for relative files). This is best effort; if a game still shows source code, use another copy.
+- **Update the list**: replace `data/all_games.csv` (one row per game) and `data/all_games_full.csv` (every copy), then `npm run games`.
+  Columns: `name,url,source,kind,genre,thumb`. Junk names (`?`, mojibake) are dropped.
 
 ## Performance
 

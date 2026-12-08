@@ -1,3 +1,27 @@
+# HALO Browser — HALO OS game-library import
+
+- Merged the embedded HALO OS game catalog, Baby Gojo catalog, added-games catalog, and cloud-game entries into the existing browser catalog.
+- Rebuilt catalog contains **77,355 searchable entries** from **179 sources**; duplicate titles reuse the existing game record and gain alternate launch URLs where space is available.
+- Bundled five embedded HALO OS game hubs locally (Dominum Games, Game Ports, Extra Pack, UBG Forever, and Deserted Games 1), plus the Bull33 hub entry. Local hub links resolve to the browser's own static assets.
+- Retained HTTPS cover-art URLs where provided. Game tiles display available cover artwork and fall back to the generated initial tile.
+- Preserved the existing Games UI: search, source filter, favorites, recent games, emulator filter, alternate copies, and Scramjet launch path.
+- Added a regression assertion that the shipped catalog contains the HALO OS import and cover art.
+- Verification: `npm test` passes (46 tests). `npm run check` is blocked in this workspace because the ZIP does not include installed Scramjet/Libcurl build assets; `npm install` timed out before dependencies could be installed.
+
+---
+
+# Changes in this update: Game library (v1)
+
+- New **Games** page: toolbar button and a *Game library* button on the new-tab page. 9,045 games from your CSVs, instant search,
+  source filter, Favorites / Recent / Emulators, alternate copies (`×N` badge), works on phone-sized screens.
+- **Command**: type `halo//games` (also `halo://games`, or `halo//games slope` to pre-fill the search) in the address bar, the new-tab search box, a favorite or a bookmark.
+- **All games open through the proxy** (`navigate()` → Scramjet), like any typed address. The library opens in its own tab if the current tab is showing a page.
+- jsDelivr HTML served as plain text is rewritten into a real page (best effort, untested against live jsDelivr; see README → Games).
+- New: `scripts/build-games.mjs` (`npm run games`), `data/*.csv`, `public/games/games.json` (~690 KB), `public/js/games-core.js`, `public/js/games-ui.js`, `test/games.test.mjs` (10 tests; `npm test` is now 46).
+- Not used: the `games-BVJjqtQP*.js` files (a bundled React app, not data) and `extract_games.py` (it produced the CSVs).
+
+---
+
 # Changes in this update (v8)
 
 ## Bugs fixed (found by testing the real code)
@@ -55,3 +79,33 @@ npm run bench -- run --base https://YOUR-SITE --paths /,/scramjet/scramjet.wasm 
 ```
 
 Redeploy the Wisp VPS too: `cd Deploy && docker compose up -d --build`.
+
+# Visual refresh — HALO Arcade
+
+- Reworked the Game Library into a premium dark-navy / electric-blue HALO Arcade experience, following the PDF's browser and Gaming Center visual direction.
+- Added a branded library hero, clearer title and helper text, improved search and collection controls, stronger filter chips, and clearer result status.
+- Refined game cards with better spacing, cover framing, hover/focus feedback, favorite controls, and responsive mobile sizing.
+- Kept the existing game catalog, launch behavior, favorites, recent list, source filters, and alternate-copy controls intact.
+- Verification after visual changes: `npm test` passes (46/46). `npm run check` still reports missing Scramjet/Libcurl generated assets in this workspace; no claim of a complete production build.
+
+## HALO Movies cinematic integration
+- Added a dedicated HALO Movies destination in the main sidebar.
+- Added a Netflix-inspired dark cinematic interface, featured hero, searchable public-domain discovery collections, streaming destination shortcuts, and responsive layouts.
+- Added a custom HALO-branded loading splash before opening a movie or streaming destination.
+- Movie discovery, provider shortcuts, and user-supplied player pages all enter through the existing `navigate()` function and Scramjet frame path.
+- The supplied `movies-tv.html` listed third-party embed providers. Those unverified embeds were not copied; the new player accepts a URL from a service the user is authorized to use and opens it in HALO's proxied browser tab.
+- Added regression tests for Movies navigation, player routing, responsive styling, and loading screen.
+- Validation: 50 automated tests pass. Production asset check remains blocked until Scramjet/controller/Libcurl distribution assets are installed with `npm install` and `npm run prepare:assets`.
+
+## Standard Scramjet performance build (2026-12-08)
+
+- Removed Turbo mode entirely; the Scramjet Controller now initializes with its default configuration.
+- Removed the Turbo checkbox/settings persistence path.
+- Removed eager prefetch of the large Games catalogue so initial browser startup does not download it.
+- Kept the existing measured-latency Wisp selection, asset caching, and Node Wisp TCP/DNS optimizations.
+
+## Movies proxy and performance pass (2026-12-08)
+
+- Movie/player destinations continue through normal Scramjet navigation; reduced artificial cinema transition delay from 650 ms to 90 ms.
+- Added same-origin Worker endpoints for TMDB movie search and poster images. Credentials stay in a Worker secret, never browser code. Search results and poster images are edge-cached.
+- Added poster result cards to HALO Movies. Configure `TMDB_API_KEY` with `npx wrangler secret put TMDB_API_KEY` before deploying.

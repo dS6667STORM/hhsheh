@@ -11,7 +11,8 @@
     "deploy": "npm run build && wrangler deploy",
     "check": "node scripts/check.mjs",
     "test": "node --test test/*.test.mjs",
-    "bench": "node scripts/bench.mjs"
+    "bench": "node scripts/bench.mjs",
+    "games": "node scripts/build-games.mjs"
   },
   "dependencies": {
     "@mercuryworkshop/libcurl-transport": "latest",
