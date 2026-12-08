@@ -82,8 +82,11 @@ test("isJsdelivrHtml", () => {
 
 test("the shipped public/games/games.json is valid and decodes", () => {
   const real = decodeCatalog(JSON.parse(fs.readFileSync(new URL("../public/games/games.json", import.meta.url), "utf8")));
-  assert.ok(real.length > 8000);
-  for (const g of real) { assert.ok(g.name); assert.match(g.copies[0].url, /^https?:\/\//); }
+  assert.ok(real.length > 70000, "HALO OS games are merged into the browser catalog");
+  for (const g of real) { assert.ok(g.name); assert.match(g.copies[0].url, /^(https?:\/\/|halo-local:\/games\/halo-os-packs\/)/); }
+  assert.ok(real.some((g) => g.source.startsWith("HALO OS · ")), "imported games retain their HALO OS source");
+  assert.ok(real.some((g) => g.image.startsWith("https://")), "available cover art is retained");
+  assert.ok(real.some((g) => g.name === "Dominum Games" && g.copies[0].url.startsWith("halo-local:")), "embedded HALO OS game hubs are bundled locally");
   assert.equal(searchGames(real, { q: "slope" })[0].norm.startsWith("slope"), true);
 });
 
@@ -96,4 +99,16 @@ test("parseCommand: halo//games in its spellings, with an optional search", () =
   assert.equal(parseCommand("games"), null);
   assert.equal(parseCommand("https://halo.example/games"), null);
   assert.equal(parseCommand("halo browser review"), null);
+});
+
+test("every Game Library launch is handed to the Scramjet navigation path", () => {
+  const app = fs.readFileSync(new URL("../public/js/app.js", import.meta.url), "utf8");
+  const ui = fs.readFileSync(new URL("../public/js/games-ui.js", import.meta.url), "utf8");
+  // Game tiles hand the selected URL to app.js; app.js navigates only through
+  // the initialized Scramjet controller/frame, never window.open or a raw iframe src.
+  assert.match(ui, /onOpen\(g, launchUrl\)/);
+  assert.match(app, /onOpen:\s*\(game, url\)\s*=>\s*\{\s*const t = currentTab\(\);\s*if \(t\) navigate\(t, url, game\.name\);\s*\}/);
+  assert.match(app, /tab\.frame = state\.controller\.createFrame\(tab\.iframe\)/);
+  assert.match(app, /tab\.frame\.go\(url\)/);
+  assert.doesNotMatch(ui, /window\.open\s*\(/);
 });
