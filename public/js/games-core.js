@@ -13,13 +13,13 @@ export function hueOf(str) { let h = 0; for (const c of str) h = (h * 31 + c.cha
 export function decodeCatalog(cat) {
   const { sources, prefixes, genres, games } = cat;
   return games.map((r, id) => {
-    const [name, s, p, suffix, gi, alts] = r;
+    const [name, s, p, suffix, gi, alts, image] = r;
     const copies = [{ url: prefixes[p] + suffix, source: sources[s] }];
     if (alts) for (let i = 0; i + 2 < alts.length; i += 3) copies.push({ url: prefixes[alts[i + 1]] + alts[i + 2], source: sources[alts[i]] });
     return {
       id, name, norm: normalize(name),
       words: name.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean),
-      source: sources[s], genre: genres[gi] || "", copies,
+      source: sources[s], genre: genres[gi] || "", image: typeof image === "string" && /^https:\/\//i.test(image) ? image : "", copies,
     };
   });
 }

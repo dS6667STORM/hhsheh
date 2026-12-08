@@ -1,4 +1,4 @@
-// Holo Browser - UI + Scramjet integration.
+// HALO Browser - UI + Scramjet integration.
 // Engine: Scramjet controller API (see Scramjet wiki: "Install into an existing app", Option B).
 // Globals provided by the <script> tags in index.html:
 //   $scramjetController (controller.api.js), LibcurlTransport (libcurl/index.js)
@@ -6,7 +6,7 @@
 import { createGamesUI } from "/js/games-ui.js";
 import { prepareHtml, isJsdelivrHtml, parseCommand } from "/js/games-core.js";
 
-const BRAND = { logo: "HALO", name: "Holo Browser" };
+const BRAND = { logo: "HALO", name: "HALO Browser" };
 
 const $ = (id) => document.getElementById(id);
 const NS = "http://www.w3.org/2000/svg";
@@ -24,7 +24,7 @@ const ACCENTS = { lime: "#b6ff3c", cyan: "#3cd8ff", violet: "#a78bfa", amber: "#
 const MAX_FAVS = 5;
 
 const state = {
-  settings: { engine: "duckduckgo", accent: "lime", wisp: "auto", icons: true, turbo: false, ...LS.get("settings", {}) },
+  settings: { engine: "duckduckgo", accent: "lime", wisp: "auto", icons: true, ...LS.get("settings", {}) },
   bookmarks: LS.get("bookmarks", []),
   history: LS.get("history", []),
   favorites: LS.get("favorites", []),
@@ -247,10 +247,8 @@ async function initProxy() {
     step = "Creating controller";
     const { Controller } = window.$scramjetController;
     const transport = new window.LibcurlTransport.LibcurlClient({ wisp });
-    // Turbo trims Scramjet's per-script bookkeeping (source-map tracking and stack-trace cleaning):
-    // less CPU and memory on heavy pages like YouTube, at the cost of some page-compatibility polish.
-    const scramjetConfig = state.settings.turbo ? { flags: { sourcemaps: false, cleanErrors: false } } : {};
-    const controller = new Controller({ serviceworker: sw, transport, scramjetConfig });
+    // Use Scramjet defaults: no Turbo flags or experimental compatibility trade-offs.
+    const controller = new Controller({ serviceworker: sw, transport });
     await withTimeout(controller.wait(), 15000, "The controller did not respond within 15 seconds.");
 
     state.controller = controller;
@@ -275,7 +273,7 @@ function makeIframe(id) {
 }
 function newTab(url) {
   const id = ++tabSeq;
-  const tab = { id, iframe: makeIframe(id), title: "New Tab", url: "", frame: null, loading: false, icon: "", games: false };
+  const tab = { id, iframe: makeIframe(id), title: "New Tab", url: "", frame: null, loading: false, icon: "", games: false, movies: false };
   state.tabs.push(tab);
   activate(id);
   if (url) navigate(tab, url);
@@ -300,7 +298,7 @@ function resetTab(tab) {
   const fresh = makeIframe(tab.id);
   tab.iframe.remove();
   tab.iframe = fresh;
-  tab.frame = null; tab.url = ""; tab.title = "New Tab"; tab.loading = false; tab.icon = ""; tab.games = false;
+  tab.frame = null; tab.url = ""; tab.title = "New Tab"; tab.loading = false; tab.icon = ""; tab.games = false; tab.movies = false;
   fresh.classList.toggle("active", tab.id === state.active);
   endProgress();
   render();
@@ -322,7 +320,7 @@ function navigate(tab, input, title) {
       tab.frame = state.controller.createFrame(tab.iframe);
       tab.iframe.addEventListener("load", () => onFrameLoad(tab));
     }
-    tab.games = false; tab.rewrote = false;
+    tab.games = false; tab.movies = false; tab.rewrote = false;
     tab.loading = true;
     tab.url = url;
     tab.title = title || hostOf(url);
@@ -364,7 +362,14 @@ function onFrameLoad(tab) {
 function render() {
   const bar = $("tabs");
   bar.textContent = "";
+  const sideTabs = $("side-tabs");
+  if (sideTabs) sideTabs.textContent = "";
   for (const t of state.tabs) {
+    const side = document.createElement("button");
+    side.className = "side-tab" + (t.id === state.active ? " active" : "");
+    side.type = "button"; side.textContent = t.title || "New tab";
+    side.title = t.title || "New tab"; side.onclick = () => activate(t.id);
+    if (sideTabs) sideTabs.appendChild(side);
     const el = document.createElement("div");
     el.className = "tab" + (t.id === state.active ? " active" : "");
     el.setAttribute("role", "tab");
@@ -384,9 +389,15 @@ function render() {
     bar.appendChild(el);
   }
   const tab = currentTab();
-  $("newtab").classList.toggle("hidden", !!(tab && (tab.frame || tab.games)));
+  $("newtab").classList.toggle("hidden", !!(tab && (tab.frame || tab.games || tab.movies)));
   $("games").classList.toggle("hidden", !(tab && tab.games && !tab.frame));
+  $("movies").classList.toggle("hidden", !(tab && tab.movies && !tab.frame));
+  $("side-movies").classList.toggle("active", !!(tab && tab.movies && !tab.frame));
   $("open-games").classList.toggle("on", !!(tab && tab.games && !tab.frame));
+  const sideGames = $("side-games");
+  if (sideGames) sideGames.classList.toggle("active", !!(tab && tab.games && !tab.frame));
+  const sideHome = $("side-home");
+  if (sideHome) sideHome.classList.toggle("active", !!(tab && !tab.frame && !tab.games && !tab.movies));
   if (document.activeElement !== $("url")) $("url").value = tab && tab.frame ? tab.url : "";
   $("bookmark").classList.toggle("on", !!(tab && state.bookmarks.some((b) => b.url === tab.url)));
   $("back").disabled = $("forward").disabled = $("reload").disabled = !(tab && tab.frame);
@@ -548,14 +559,6 @@ function openPanel(kind) {
     cb.onchange = () => { state.settings.icons = cb.checked; LS.set("settings", state.settings); iconCache.clear(); render(); };
     f2b.append(l2b, cb, cbl); body.appendChild(f2b);
 
-    const f2c = document.createElement("div"); f2c.className = "field";
-    const l2c = document.createElement("label"); l2c.textContent = "Turbo mode (experimental)";
-    const tb = document.createElement("input"); tb.type = "checkbox"; tb.checked = !!state.settings.turbo;
-    const tbl = document.createElement("small"); tbl.style.color = "var(--muted)";
-    tbl.textContent = "Cuts Scramjet's per-script overhead for faster, lighter pages. If a site breaks, turn it off. Applies after reload.";
-    const tbs = document.createElement("button"); tbs.className = "btn ghost"; tbs.textContent = "Apply and reload";
-    tbs.onclick = () => { state.settings.turbo = tb.checked; LS.set("settings", state.settings); location.reload(); };
-    f2c.append(l2c, tb, tbl, tbs); body.appendChild(f2c);
 
     const f3 = document.createElement("div"); f3.className = "field";
     const l3 = document.createElement("label"); l3.textContent = "Wisp server";
@@ -602,6 +605,12 @@ const games = createGamesUI({
   root: $("games"), LS, svgIcon, toast,
   onOpen: (game, url) => { const t = currentTab(); if (t) navigate(t, url, game.name); },
 });
+function openMovies() {
+  let tab = currentTab();
+  if (!tab || tab.frame) tab = newTab();
+  tab.games = false; tab.movies = true; tab.title = "HALO Movies";
+  render();
+}
 function openGames(query) {
   let tab = currentTab();
   if (!tab || tab.frame) tab = newTab();   // keep the page or game that is running in its own tab
@@ -615,12 +624,21 @@ function runCommand(input) {
   const cmd = parseCommand(input);
   if (!cmd) return false;
   if (cmd.name === "games") openGames(cmd.arg);
-  else toast("Unknown command. Try halo//games");
+  else if (cmd.name === "movies") openMovies();
+  else toast("Unknown command. Try halo//games or halo//movies");
   return true;
 }
 
 /* ---------- wiring ---------- */
 $("new-tab").onclick = () => newTab();
+$("side-newtab").onclick = () => newTab();
+$("side-home").onclick = () => { const t = currentTab(); if (t) resetTab(t); };
+$("side-games").onclick = () => openGames();
+$("side-movies").onclick = () => openMovies();
+$("side-bookmarks").onclick = () => openPanel("bookmarks");
+$("side-history").onclick = () => openPanel("history");
+$("side-settings").onclick = () => openPanel("settings");
+$("side-privacy").onclick = () => openPanel("settings");
 $("url-form").onsubmit = (e) => { e.preventDefault(); navigate(currentTab(), $("url").value); $("url").blur(); };
 $("home-form").onsubmit = (e) => { e.preventDefault(); const v = $("home-input").value; $("home-input").value = ""; navigate(currentTab(), v); };
 $("url").onfocus = (e) => e.target.select();
@@ -635,6 +653,54 @@ $("open-history").onclick = () => openPanel("history");
 $("open-settings").onclick = () => openPanel("settings");
 $("open-games").onclick = () => openGames();
 $("home-games").onclick = () => openGames();
+$("movies-browse").onclick = () => $("movies-search").focus();
+const movieCollections = [
+  ["Silent-era classics", "silent film public domain", "#b7a38a", "01"],
+  ["Golden-age cinema", "classic cinema public domain", "#7d8fa8", "02"],
+  ["Vintage animation", "public domain vintage animation", "#9d7c9f", "03"],
+  ["Documentary films", "public domain documentary films", "#718f83", "04"],
+  ["Classic science fiction", "public domain science fiction films", "#748eaa", "05"],
+  ["Short films", "public domain short films", "#a1846e", "06"]
+];
+const mc = $("movies-cards");
+movieCollections.forEach(([name, query, color, num]) => { const a=document.createElement("button"); a.className="movie-collection"; a.style.setProperty("--poster-tone",color); a.innerHTML=`<span class="collection-number">${num}</span><span class="collection-art">HALO</span><strong>${name}</strong><small>Explore the collection</small>`; a.onclick=()=>openMoviePage(`https://archive.org/search?query=${encodeURIComponent(query)}`,name); mc.appendChild(a); });
+const providers = [["YouTube","https://www.youtube.com/"],["PBS","https://www.pbs.org/video/"],["Internet Archive","https://archive.org/details/movies"],["Kanopy","https://www.kanopy.com/"]];
+providers.forEach(([name,url])=>{const b=document.createElement("button");b.className="provider-card";b.textContent=name;b.onclick=()=>openMoviePage(url,name);$("movies-providers").appendChild(b);});
+function openMoviePage(url,title){ const t=currentTab(); if(!t)return; const splash=$("movies-loading"); if(splash){splash.classList.add("show");splash.setAttribute("aria-hidden","false");} setTimeout(()=>{ if(splash){splash.classList.remove("show");splash.setAttribute("aria-hidden","true");} navigate(t,url,title); },90); }
+async function searchMoviePosters(query) {
+  const shelf = $("movies-results-shelf"), grid = $("movies-results");
+  shelf.hidden = false; grid.replaceChildren();
+  const status = document.createElement("p");
+  status.className = "movies-results-status"; status.textContent = "Searching the movie catalog…";
+  grid.appendChild(status);
+  try {
+    const response = await fetch(`/api/movies/search?q=${encodeURIComponent(query)}`, { headers: { Accept: "application/json" } });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Movie search is unavailable.");
+    grid.replaceChildren();
+    if (!data.results?.length) { status.textContent = "No matching movies found."; grid.appendChild(status); return; }
+    for (const item of data.results) {
+      const card = document.createElement("button");
+      card.type = "button"; card.className = "movie-result-card";
+      const poster = document.createElement("img");
+      poster.alt = ""; poster.loading = "lazy"; poster.decoding = "async"; poster.width = 76; poster.height = 114;
+      if (item.poster_path) poster.src = `/api/movies/poster?path=${encodeURIComponent(item.poster_path)}`;
+      else poster.classList.add("poster-missing");
+      const copy = document.createElement("span"); copy.className = "movie-result-copy";
+      const title = document.createElement("strong"); title.textContent = item.title + (item.year ? ` (${item.year})` : "");
+      const overview = document.createElement("small"); overview.textContent = item.overview || "No description available.";
+      const action = document.createElement("em"); action.textContent = "Find a playable page →";
+      copy.append(title, overview, action); card.append(poster, copy);
+      card.addEventListener("click", () => openMoviePage(`https://archive.org/search?query=${encodeURIComponent(item.title + " movie")}`, item.title));
+      grid.appendChild(card);
+    }
+  } catch (error) { status.textContent = error.message || "Movie search failed."; grid.replaceChildren(status); }
+}
+$("movies-search-form").onsubmit=e=>{
+  e.preventDefault(); const v=$("movies-search").value.trim();
+  if (v.length >= 2) searchMoviePosters(v);
+};
+$("movies-player-form").onsubmit=e=>{e.preventDefault();const v=$("movies-player-url").value.trim();if(v)openMoviePage(v,"HALO Player");};
 $("customize").onclick = () => openPanel("settings");
 $("panel-close").onclick = () => ($("panel").hidden = true);
 $("fullscreen").onclick = () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.(); };

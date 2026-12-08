@@ -53,10 +53,17 @@ export function createGamesUI({ root, LS, svgIcon, toast, onOpen }) {
 
   function tile(g) {
     const wrap = document.createElement("div"); wrap.className = "gtile-wrap";
-    const btn = document.createElement("button"); btn.className = "gtile"; btn.title = g.name;
+    const btn = document.createElement("button"); btn.className = "gtile"; btn.title = g.name; btn.setAttribute("aria-label", "Play " + g.name);
     const art = document.createElement("span"); art.className = "gart";
     art.textContent = (g.name.match(/[A-Za-z0-9]/) || ["?"])[0].toUpperCase();
     art.style.background = `hsl(${hueOf(g.name)} 55% 42%)`;
+    if (g.image) {
+      art.style.backgroundImage = `url("${g.image.replace(/["\\\\]/g, "")}")`;
+      art.style.backgroundPosition = "center";
+      art.style.backgroundSize = "cover";
+      art.style.color = "transparent";
+      art.setAttribute("aria-hidden", "true");
+    }
     const label = document.createElement("span"); label.className = "glabel"; label.textContent = g.name;
     btn.append(art, label);
     btn.onclick = () => open(g, false);
@@ -87,7 +94,11 @@ export function createGamesUI({ root, LS, svgIcon, toast, onOpen }) {
     recent = [g.name, ...recent.filter((n) => n !== g.name)].slice(0, 24);
     LS.set("gamerecent", recent);
     if (nextCopy) toast(`Copy ${i + 1} of ${g.copies.length} · ${g.copies[i].source}`);
-    onOpen(g, g.copies[i].url);
+    const target = g.copies[i].url;
+    const launchUrl = target.startsWith("halo-local:")
+      ? new URL(target.slice("halo-local:".length), location.origin).href
+      : target;
+    onOpen(g, launchUrl);
   }
 
   async function show(query) {
