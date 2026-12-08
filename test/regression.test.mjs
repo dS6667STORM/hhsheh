@@ -1,0 +1,42 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile, access } from 'node:fs/promises';
+
+const read = (p) => readFile(new URL(`../${p}`, import.meta.url), 'utf8');
+
+test('every element id that app.js and games-ui.js look up exists in index.html', async () => {
+  const html = await read('public/index.html');
+  const js = (await read('public/js/app.js')) + (await read('public/js/games-ui.js'));
+  const ids = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
+  const used = new Set([...js.matchAll(/\$\("([^"]+)"\)/g)].map((m) => m[1]));
+  for (const m of js.matchAll(/\$q\("#([^"]+)"\)/g)) used.add(m[1]);
+  // "brand" is looked up on purpose behind a null guard
+  const missing = [...used].filter((i) => !ids.has(i) && i !== 'brand');
+  assert.deepEqual(missing, []);
+  assert.match(js, /const brandEl = \$\("brand"\); if \(brandEl\)/);
+});
+
+test('every bundled halo-local game hub points at a file that exists', async () => {
+  const cat = JSON.parse(await read('public/games/games.json'));
+  const local = new Set(cat.prefixes.map((p, i) => (p.startsWith('halo-local:') ? i : -1)).filter((i) => i >= 0));
+  const urls = [];
+  for (const g of cat.games) {
+    if (local.has(g[2])) urls.push(cat.prefixes[g[2]] + g[3]);
+    for (let i = 0; g[5] && i + 2 < g[5].length; i += 3) if (local.has(g[5][i + 1])) urls.push(cat.prefixes[g[5][i + 1]] + g[5][i + 2]);
+  }
+  assert.ok(urls.length >= 5);
+  for (const u of urls) {
+    assert.doesNotMatch(u, /[\u200b-\u200d\ufeff]/, `invisible character in ${u}`);
+    await access(new URL(`../public${u.slice('halo-local:'.length)}`, import.meta.url));
+  }
+});
+
+test('worker has no hardcoded API credentials and survives an invalid Origin header', async () => {
+  const worker = await read('src/worker.js');
+  assert.doesNotMatch(worker, /eyJ[A-Za-z0-9_-]{20,}\./, 'JWT-looking token committed in source');
+  assert.match(worker, /try \{ originHost = origin \? new URL\(origin\)\.host : ""; \} catch/);
+});
+
+test('opening Games clears the Movies flag so the two panes cannot overlap', async () => {
+  assert.match(await read('public/js/app.js'), /tab\.games = true; tab\.movies = false;/);
+});
