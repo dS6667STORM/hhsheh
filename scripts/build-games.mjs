@@ -62,7 +62,7 @@ export function buildCatalog(mainRows, fullRows) {
   let dropped = 0;
   for (const r of mainRows) {
     const name = r.name.trim();
-    if (!name || JUNK.test(name) || !/^https?:\/\//i.test(r.url)) { dropped++; continue; }
+    if (!name || JUNK.test(name) || !/^(https?:\/\/|halo-local:\/games\/halo-os-packs\/)/i.test(r.url)) { dropped++; continue; }
     const genre = r.kind === "emulator" ? "emulator" : r.genre;
     const [p, s] = pack(r.url);
     // Other copies: different URL, prefer ones from sources we don't already have.
@@ -79,7 +79,9 @@ export function buildCatalog(mainRows, fullRows) {
       }
     }
     const row = [name, idx(sources, sMap, r.source), p, s, idx(genres, gMap, genre)];
-    if (alts.length) row.push(alts);
+    const thumb = /^https:\/\//i.test(r.thumb || "") ? r.thumb : "";
+    if (alts.length || thumb) row.push(alts);
+    if (thumb) row.push(thumb);
     games.push(row);
   }
   games.sort((a, b) => sortKey(a[0]).localeCompare(sortKey(b[0]), "en", { numeric: true }) || a[0].localeCompare(b[0]));
