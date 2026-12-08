@@ -46,7 +46,7 @@ if (LS.get("settingsVer", 0) < 2) {
 
 document.title = BRAND.name;
 $("logo").textContent = BRAND.logo;
-$("brand").textContent = BRAND.name;
+const brandEl = $("brand"); if (brandEl) brandEl.textContent = BRAND.name; // optional: the redesigned page has no #brand
 document.documentElement.dataset.accent = state.settings.accent;
 
 /* ---------- helpers ---------- */
@@ -103,7 +103,8 @@ function toUrl(input) {
   const v = input.trim();
   if (!v) return null;
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(v)) return sanitize(v);
-  if (/^[^\s]+\.[a-z]{2,}(:\d+)?(\/.*)?$/i.test(v) || /^localhost(:\d+)?$/i.test(v)) return sanitize("https://" + v);
+  if (/^(localhost|\d{1,3}(\.\d{1,3}){3})(:\d+)?([\/?#].*)?$/i.test(v)) return sanitize("http://" + v);
+  if (/^[^\s]+\.[a-z]{2,}(:\d+)?([\/?#].*)?$/i.test(v)) return sanitize("https://" + v);
   return SEARCH[state.settings.engine].replace("%s", encodeURIComponent(v));
 }
 function sanitize(u) {
@@ -148,6 +149,8 @@ function renderStatus() {
   const n = $("rep-note");
   n.hidden = !note; n.textContent = note; n.classList.toggle("warn", noteWarn);
   $("rep-retry").hidden = phase !== "error";
+  // The report starts collapsed; open it by itself when something needs attention.
+  if (phase === "error" || (phase === "ready" && wisp === false)) { $("report-toggle").setAttribute("aria-expanded", "true"); $("report-body").hidden = false; }
 }
 function setEngine(phase, detail = "") { state.engine = { phase, detail }; renderStatus(); }
 
@@ -298,7 +301,7 @@ function resetTab(tab) {
   const fresh = makeIframe(tab.id);
   tab.iframe.remove();
   tab.iframe = fresh;
-  tab.frame = null; tab.url = ""; tab.title = "New Tab"; tab.loading = false; tab.icon = ""; tab.games = false; tab.movies = false;
+  tab.frame = null; tab.url = ""; tab.title = "New Tab"; tab.loading = false; tab.icon = ""; tab.games = false; tab.movies = false; tab.ai = false;
   fresh.classList.toggle("active", tab.id === state.active);
   endProgress();
   render();
@@ -320,7 +323,7 @@ function navigate(tab, input, title) {
       tab.frame = state.controller.createFrame(tab.iframe);
       tab.iframe.addEventListener("load", () => onFrameLoad(tab));
     }
-    tab.games = false; tab.movies = false; tab.rewrote = false;
+    tab.games = false; tab.movies = false; tab.ai = false; tab.rewrote = false;
     tab.loading = true;
     tab.url = url;
     tab.title = title || hostOf(url);
@@ -365,10 +368,17 @@ function render() {
   const sideTabs = $("side-tabs");
   if (sideTabs) sideTabs.textContent = "";
   for (const t of state.tabs) {
-    const side = document.createElement("button");
+    const side = document.createElement("div");
     side.className = "side-tab" + (t.id === state.active ? " active" : "");
-    side.type = "button"; side.textContent = t.title || "New tab";
-    side.title = t.title || "New tab"; side.onclick = () => activate(t.id);
+    side.setAttribute("role", "button"); side.tabIndex = 0; side.title = t.title || "New tab";
+    const sIcon = svgIcon("globe");
+    const sTitle = document.createElement("span"); sTitle.className = "side-tab-title"; sTitle.textContent = t.title || "New tab";
+    const sClose = document.createElement("button"); sClose.type = "button"; sClose.className = "side-tab-x";
+    sClose.setAttribute("aria-label", "Close tab"); sClose.appendChild(svgIcon("x"));
+    sClose.onclick = (e) => { e.stopPropagation(); closeTab(t.id); };
+    side.append(sIcon, sTitle, sClose);
+    side.onclick = () => activate(t.id);
+    side.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); activate(t.id); } };
     if (sideTabs) sideTabs.appendChild(side);
     const el = document.createElement("div");
     el.className = "tab" + (t.id === state.active ? " active" : "");
@@ -389,7 +399,10 @@ function render() {
     bar.appendChild(el);
   }
   const tab = currentTab();
-  $("newtab").classList.toggle("hidden", !!(tab && (tab.frame || tab.games || tab.movies)));
+  $("newtab").classList.toggle("hidden", !!(tab && (tab.frame || tab.games || tab.movies || tab.ai)));
+  $("ai").classList.toggle("hidden", !(tab && tab.ai && !tab.frame));
+  $("side-ai").classList.toggle("active", !!(tab && tab.ai && !tab.frame));
+  $("open-ai").classList.toggle("on", !!(tab && tab.ai && !tab.frame));
   $("games").classList.toggle("hidden", !(tab && tab.games && !tab.frame));
   $("movies").classList.toggle("hidden", !(tab && tab.movies && !tab.frame));
   $("side-movies").classList.toggle("active", !!(tab && tab.movies && !tab.frame));
@@ -397,7 +410,7 @@ function render() {
   const sideGames = $("side-games");
   if (sideGames) sideGames.classList.toggle("active", !!(tab && tab.games && !tab.frame));
   const sideHome = $("side-home");
-  if (sideHome) sideHome.classList.toggle("active", !!(tab && !tab.frame && !tab.games && !tab.movies));
+  if (sideHome) sideHome.classList.toggle("active", !!(tab && !tab.frame && !tab.games && !tab.movies && !tab.ai));
   if (document.activeElement !== $("url")) $("url").value = tab && tab.frame ? tab.url : "";
   $("bookmark").classList.toggle("on", !!(tab && state.bookmarks.some((b) => b.url === tab.url)));
   $("back").disabled = $("forward").disabled = $("reload").disabled = !(tab && tab.frame);
@@ -608,13 +621,20 @@ const games = createGamesUI({
 function openMovies() {
   let tab = currentTab();
   if (!tab || tab.frame) tab = newTab();
-  tab.games = false; tab.movies = true; tab.title = "HALO Movies";
+  tab.games = false; tab.ai = false; tab.movies = true; tab.title = "HALO Movies";
+  render();
+}
+function openAI() {
+  let tab = currentTab();
+  if (!tab || tab.frame) tab = newTab();
+  tab.games = false; tab.movies = false; tab.ai = true; tab.title = "HALO AI";
+  const f = $("ai-frame"); if (!f.getAttribute("src")) f.src = "/ai.html";   // loaded once, then kept alive
   render();
 }
 function openGames(query) {
   let tab = currentTab();
   if (!tab || tab.frame) tab = newTab();   // keep the page or game that is running in its own tab
-  tab.games = true; tab.title = "Games";
+  tab.games = true; tab.movies = false; tab.ai = false; tab.title = "Games";
   render();
   games.show(typeof query === "string" ? query : undefined);
 }
@@ -625,7 +645,8 @@ function runCommand(input) {
   if (!cmd) return false;
   if (cmd.name === "games") openGames(cmd.arg);
   else if (cmd.name === "movies") openMovies();
-  else toast("Unknown command. Try halo//games or halo//movies");
+  else if (cmd.name === "ai") openAI();
+  else toast("Unknown command. Try halo//games, halo//movies or halo//ai");
   return true;
 }
 
@@ -635,10 +656,15 @@ $("side-newtab").onclick = () => newTab();
 $("side-home").onclick = () => { const t = currentTab(); if (t) resetTab(t); };
 $("side-games").onclick = () => openGames();
 $("side-movies").onclick = () => openMovies();
+$("side-ai").onclick = () => openAI();
+$("open-ai").onclick = () => openAI();
 $("side-bookmarks").onclick = () => openPanel("bookmarks");
 $("side-history").onclick = () => openPanel("history");
 $("side-settings").onclick = () => openPanel("settings");
 $("side-privacy").onclick = () => openPanel("settings");
+const setCollapsed = (on) => { $("sidebar").classList.toggle("collapsed", on); $("side-collapse").setAttribute("aria-label", on ? "Expand sidebar" : "Collapse sidebar"); LS.set("sidebarCollapsed", on); };
+$("side-collapse").onclick = () => setCollapsed(!$("sidebar").classList.contains("collapsed"));
+setCollapsed(LS.get("sidebarCollapsed", false));
 $("url-form").onsubmit = (e) => { e.preventDefault(); navigate(currentTab(), $("url").value); $("url").blur(); };
 $("home-form").onsubmit = (e) => { e.preventDefault(); const v = $("home-input").value; $("home-input").value = ""; navigate(currentTab(), v); };
 $("url").onfocus = (e) => e.target.select();
