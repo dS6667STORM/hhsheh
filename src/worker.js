@@ -5,6 +5,9 @@
 
 import { acceptWisp } from "./wisp.js";
 
+// Server-side TMDB v4 token. Do not move this into public/ browser files.
+const TMDB_READ_ACCESS_TOKEN = "eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiI5ZTc4MTMyZTg3Y2QwOTRiNzA3OGQwOTkwZWFlY2QzYiIsIm5iZiI6MTc5NDQ4NjE3NC44ODk5OTk5LCJzdWIiOiI2YWY1YWY5ZTdhYmMyMGI3ZDBjYzY3NDAiLCJzY29wZXMiOlsiYXBpX3JlYWQiXSwidmVyc2lvbiI6MX0.kWRcDctUOE5GJcWVoPJ7ZGm1n3nlZgjoK_D2hkf_PMQ";
+
 const buckets = new Map(); // ip -> { count, resetAt }  (per isolate, best effort)
 
 function clientIp(request) {
@@ -31,6 +34,60 @@ function allowedHost(env, host, ownHost) {
   if (h === ownHost.toLowerCase()) return true;
   const list = (env.ALLOWED_HOSTS || "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
   return list.includes(h);
+}
+
+
+// HALO Movies metadata and poster proxy. TMDB credentials stay server-side.
+async function handleMoviesApi(request, env) {
+  const url = new URL(request.url);
+  const cache = caches.default;
+  if (url.pathname === "/api/movies/search") {
+    const query = (url.searchParams.get("q") || "").trim().slice(0, 100);
+    if (query.length < 2) return Response.json({ results: [] }, { headers: { "Cache-Control": "no-store" } });
+    // Prefer the TMDB v4 Read Access Token (Bearer). Keep credentials in Worker secrets.
+    // TMDB_API_KEY remains supported as a fallback for a v3 API key.
+    if (!env.TMDB_READ_ACCESS_TOKEN && !env.TMDB_API_KEY) return Response.json({ error: "Poster search is not configured. Add TMDB_READ_ACCESS_TOKEN as a Worker secret." }, { status: 503, headers: { "Cache-Control": "no-store" } });
+    const key = new Request(url.toString());
+    const cached = await cache.match(key);
+    if (cached) return cached;
+    const upstream = new URL("https://api.themoviedb.org/3/search/multi");
+    upstream.searchParams.set("query", query);
+    upstream.searchParams.set("include_adult", "false");
+    upstream.searchParams.set("page", "1");
+    const authHeaders = { Accept: "application/json" };
+    if (env.TMDB_READ_ACCESS_TOKEN) authHeaders.Authorization = `Bearer ${env.TMDB_READ_ACCESS_TOKEN}`;
+    else upstream.searchParams.set("api_key", env.TMDB_API_KEY);
+    const response = await fetch(upstream, { headers: authHeaders });
+    if (!response.ok) return Response.json({ error: "Movie database request failed." }, { status: 502, headers: { "Cache-Control": "no-store" } });
+    const data = await response.json();
+    const results = (data.results || []).filter(x => x && ["movie", "tv"].includes(x.media_type)).slice(0, 10).map(x => ({
+      id: x.id, type: x.media_type,
+      title: String(x.title || x.name || "Untitled").slice(0, 180),
+      year: String(x.release_date || x.first_air_date || "").slice(0, 4),
+      overview: String(x.overview || "").slice(0, 360),
+      poster_path: typeof x.poster_path === "string" && /^\/[A-Za-z0-9/_-]+\.(jpg|jpeg|png|webp)$/i.test(x.poster_path) ? x.poster_path : null
+    }));
+    const out = Response.json({ results }, { headers: { "Cache-Control": "public, max-age=900" } });
+    await cache.put(key, out.clone());
+    return out;
+  }
+  if (url.pathname === "/api/movies/poster") {
+    const path = url.searchParams.get("path") || "";
+    if (!/^\/[A-Za-z0-9/_-]+\.(jpg|jpeg|png|webp)$/i.test(path) || path.includes("..")) return new Response("Invalid poster path", { status: 400 });
+    const key = new Request(new URL(`/api/movies/poster?path=${encodeURIComponent(path)}`, url.origin));
+    const cached = await cache.match(key);
+    if (cached) return cached;
+    const upstream = await fetch(`https://image.tmdb.org/t/p/w500${path}`, { headers: { Accept: "image/avif,image/webp,image/*" } });
+    if (!upstream.ok || !upstream.headers.get("content-type")?.startsWith("image/")) return new Response("Poster unavailable", { status: 404 });
+    const out = new Response(upstream.body, { headers: {
+      "Content-Type": upstream.headers.get("content-type") || "image/jpeg",
+      "Cache-Control": "public, max-age=86400, stale-while-revalidate=604800",
+      "X-Content-Type-Options": "nosniff"
+    }});
+    await cache.put(key, out.clone());
+    return out;
+  }
+  return new Response("Not found", { status: 404 });
 }
 
 function securityHeaders(res) {
@@ -73,6 +130,7 @@ async function handleWisp(request, env) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (url.pathname.startsWith("/api/movies/")) return handleMoviesApi(request, env);
     if (url.pathname === "/wisp" || url.pathname.startsWith("/wisp/")) {
       return handleWisp(request, env);
     }
