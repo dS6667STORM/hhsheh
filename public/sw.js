@@ -1,10 +1,10 @@
-/* Holo Browser service worker - hands proxied requests to the Scramjet controller,
+/* HALO Browser service worker - hands proxied requests to the Scramjet controller,
    with a small asset cache so repeat page loads skip the network for images/logos/fonts/CSS/JS.
    What may be cached (and for how long) is decided in /js/cache-policy.js. */
 importScripts("/controller/controller.sw.js", "/js/cache-policy.js");
 const { neverCache, wantsFresh, isStorable, freshMs } = self.HaloCachePolicy;
 
-const CACHE = "holo-assets-v1";
+const CACHE = "halo-assets-v1";
 const CACHEABLE = new Set(["image", "font", "style", "script"]);
 const FRESH_MS = 6 * 60 * 60e3;      // serve straight from cache for up to 6 hours (less if the origin says so)
 const STALE_MS = 7 * 24 * 60 * 60e3; // then serve from cache while refreshing in the background, up to 7 days
@@ -32,8 +32,8 @@ async function store(cache, req, res) {
     const blob = await res.clone().blob();
     if (blob.size > MAX_BYTES) return; // content-length can be missing (chunked), so check the real size too
     const h = new Headers(res.headers);
-    h.set("x-holo-at", String(Date.now()));
-    h.set("x-holo-fresh", String(freshMs(res, FRESH_MS)));
+    h.set("x-halo-at", String(Date.now()));
+    h.set("x-halo-fresh", String(freshMs(res, FRESH_MS)));
     // The body we store is already decoded, so drop headers that describe the encoded form.
     h.delete("content-encoding"); h.delete("content-length"); h.delete("transfer-encoding");
     await cache.put(req.url, new Response(blob, { status: 200, headers: h }));
@@ -50,8 +50,8 @@ async function route(e) {
     const cache = await openCache();
     const hit = wantsFresh(req) ? null : await cache.match(req.url);
     if (hit) {
-      const age = Date.now() - Number(hit.headers.get("x-holo-at") || 0);
-      if (age < (Number(hit.headers.get("x-holo-fresh")) || FRESH_MS)) return hit;
+      const age = Date.now() - Number(hit.headers.get("x-halo-at") || 0);
+      if (age < (Number(hit.headers.get("x-halo-fresh")) || FRESH_MS)) return hit;
       if (age < STALE_MS) {
         e.waitUntil($scramjetController.route(e).then((res) => store(cache, req, res)).catch(() => {}));
         return hit;
