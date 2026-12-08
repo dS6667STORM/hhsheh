@@ -355,3 +355,74 @@ svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .movie-result-copy small { color:rgba(255,255,255,.62); font-size:12px; line-height:1.45; display:-webkit-box; -webkit-line-clamp:4; -webkit-box-orient:vertical; overflow:hidden; }
 .movie-result-copy em { color:var(--accent,#b6ff3c); font-size:11px; font-style:normal; margin-top:auto; }
 .movies-results-status { color:rgba(255,255,255,.68); padding:12px 0; }
+
+
+/* ---------- HALO shell, "dark green fabric" style ---------- */
+:root{--side-w:216px;--bg:#04120d;--chrome:#08100d;--text:#eef4f0;--muted:#8d9d95;--accent:#a8f5d0}
+#app{background:#04120d}
+#sidebar{width:var(--side-w);flex:0 0 var(--side-w);padding:14px 12px 12px;background:#090c0b;border-right:1px solid rgba(255,255,255,.06);transition:width .2s ease,flex-basis .2s ease}
+.side-tabs{max-height:none;margin:0;gap:4px;overflow-y:auto}
+.side-tab{display:flex;align-items:center;gap:10px;padding:0 6px 0 10px;height:36px;border:1px solid transparent;border-radius:10px;background:transparent;color:#aebbb4;font-size:13px;cursor:pointer}
+.side-tab:hover{background:rgba(255,255,255,.04);color:#fff}
+.side-tab.active{background:rgba(255,255,255,.075);border-color:rgba(255,255,255,.07);color:#fff}
+.side-tab svg{width:16px;height:16px}
+.side-tab-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.side-tab-x{display:grid;place-items:center;width:22px;height:22px;flex:none;border:0;border-radius:6px;background:transparent;color:#8d9d95;padding:0}
+.side-tab-x:hover{background:rgba(255,255,255,.1);color:#fff}
+.side-tab-x svg{width:13px;height:13px}
+.side-newtab{justify-content:flex-start;gap:10px;margin:4px 0 0;padding:0 10px;height:34px;border-radius:10px;font-size:13px;color:#aebbb4}
+.side-newtab svg,.side-link svg{width:16px;height:16px}
+.side-nav{margin-top:auto;gap:2px}
+.side-link{gap:12px;min-height:36px;padding:0 10px;border-radius:10px;font-size:13px;font-weight:500;color:#c3cec8}
+.side-link:hover,.side-newtab:hover{background:rgba(255,255,255,.06);color:#fff}
+.side-link.active{background:rgba(255,255,255,.075);color:#fff}
+.side-link.active svg{color:#c9f7de}
+.side-divider{margin:8px 4px;background:rgba(255,255,255,.07)}
+#side-collapse{margin-top:4px;color:#8d9d95}
+/* collapsed: icons only (desktop toggle; phones always use this) */
+#sidebar.collapsed{--side-w:64px;width:64px;flex-basis:64px;padding:14px 8px 12px}
+#sidebar.collapsed .side-link span,#sidebar.collapsed .side-newtab span,#sidebar.collapsed .side-tab-title,#sidebar.collapsed .side-tab-x{display:none}
+#sidebar.collapsed .side-link,#sidebar.collapsed .side-newtab,#sidebar.collapsed .side-tab{justify-content:center;padding:0}
+#sidebar.collapsed #side-collapse svg{transform:scaleX(-1)}
+@media(max-width:700px){
+  #sidebar{width:64px;flex-basis:64px;padding:12px 6px 10px}
+  #sidebar .side-link span,#sidebar .side-newtab span,#sidebar .side-tab-title,#sidebar .side-tab-x,#side-collapse{display:none}
+  #sidebar .side-link,#sidebar .side-newtab,#sidebar .side-tab{justify-content:center;padding:0}
+  .side-tab:before{content:none}.side-tab{font-size:13px}
+}
+/* tabs live in the sidebar on wide screens; the top strip stays for phones */
+@media(min-width:701px){.strip{display:none}}
+.toolbar{background:rgba(8,12,10,.97);border-bottom:1px solid rgba(255,255,255,.06)}
+.omnibox{background:rgba(255,255,255,.05);border-color:rgba(255,255,255,.08)}
+.omnibox:focus-within{border-color:rgba(168,245,208,.45);box-shadow:0 0 0 3px rgba(168,245,208,.08)}
+#viewport{background:#04120d}
+
+/* new-tab page: dark green fabric, centred wordmark + search */
+.newtab{justify-content:center;align-items:center;gap:22px;padding:0 24px 40px;
+  background:
+    radial-gradient(70% 55% at 78% 18%,rgba(34,139,88,.50),transparent 62%),
+    radial-gradient(60% 60% at 12% 85%,rgba(10,74,48,.75),transparent 62%),
+    linear-gradient(158deg,#03140d 0%,#0a3624 46%,#031009 100%)}
+.newtab:before{content:"";position:absolute;inset:-25%;z-index:-1;pointer-events:none;filter:blur(18px);opacity:.9;
+  background:repeating-linear-gradient(158deg,transparent 0 70px,rgba(0,0,0,.42) 105px,rgba(60,190,120,.11) 150px,transparent 200px 270px)}
+.newtab:after{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;opacity:.5;mix-blend-mode:overlay;
+  background:radial-gradient(ellipse at 50% 45%,transparent 25%,rgba(0,0,0,.55) 100%),
+  url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .55 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>")}
+.hero{margin-top:0;width:auto}
+.logo{font-size:clamp(64px,10vw,96px);font-weight:800;letter-spacing:-.07em;text-transform:lowercase;line-height:.95;
+  background:linear-gradient(180deg,#fff 25%,#a9d8bd 100%);-webkit-background-clip:text;background-clip:text;color:transparent;text-shadow:none}
+.omnibox.big{width:min(540px,100%);max-width:540px;height:54px;border-radius:14px;padding:0 18px;font-size:14px;
+  background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.11);box-shadow:0 14px 44px rgba(0,0,0,.28);backdrop-filter:blur(10px)}
+.omnibox.big .lead{width:17px;height:17px;color:#8d9d95}
+.omnibox.big input::placeholder{color:#6f7f77}
+.omnibox.big:focus-within{border-color:rgba(168,245,208,.4)}
+.status-chip{top:14px;right:16px;padding:6px 12px;border-radius:9px;background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.1);font-size:11px;color:#e3eee8;backdrop-filter:blur(8px)}
+.games-btn{display:none} /* Games is in the sidebar */
+.favs{margin-top:4px}
+.fav-tile{background:rgba(0,0,0,.35);border-color:rgba(255,255,255,.09)}
+.report{width:min(540px,100%);background:rgba(0,0,0,.38);border-color:rgba(255,255,255,.09);backdrop-filter:blur(8px)}
+@media(max-width:700px){.newtab{padding:0 14px 30px}.omnibox.big{height:50px}}
+.favs{display:flex;flex-wrap:wrap;justify-content:center;gap:12px 16px;max-width:540px}
+.fav-slot:has(.fav-tile.empty){display:none} /* only show filled favorites + the add button */
+
+.ai-view{position:absolute;inset:0;z-index:1;background:var(--bg)}.ai-view iframe{width:100%;height:100%;border:0;display:block}.ai-view.hidden{display:none}
