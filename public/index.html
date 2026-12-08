@@ -37,26 +37,31 @@
       <symbol id="i-play" viewBox="0 0 24 24"><path d="m8 5 12 7-12 7z"/></symbol>
       <symbol id="i-gamepad" viewBox="0 0 24 24"><line x1="6" x2="10" y1="11" y2="11"/><line x1="8" x2="8" y1="9" y2="13"/><line x1="15" x2="15.01" y1="12" y2="12"/><line x1="18" x2="18.01" y1="10" y2="10"/><path d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59c-.006.052-.01.101-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258-.007-.05-.011-.1-.017-.151A4 4 0 0 0 17.32 5z"/></symbol>
       <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/></symbol>
+      <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></symbol>
+      <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3l2.1 6.9L21 12l-6.9 2.1L12 21l-2.1-6.9L3 12l6.9-2.1z"/></symbol>
+      <symbol id="i-film" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M7 3v18"/><path d="M3 7.5h4"/><path d="M3 12h18"/><path d="M3 16.5h4"/><path d="M17 3v18"/><path d="M17 7.5h4"/><path d="M17 16.5h4"/></symbol>
+      <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></symbol>
+      <symbol id="i-collapse" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m16 15-3-3 3-3"/></symbol>
     </defs>
   </svg>
 
   <div id="app">
     <div class="movies-loading" id="movies-loading" aria-hidden="true"><div class="loading-halo">HALO</div><div class="loading-track"><i></i></div><span>PREPARING YOUR CINEMA</span></div>
     <aside id="sidebar" aria-label="HALO navigation">
-      <div class="side-brand"><span class="side-mark">H</span><span>HALO</span></div>
       <div class="side-tabs" id="side-tabs" aria-label="Open tabs"></div>
       <button class="side-newtab" id="side-newtab"><svg><use href="#i-plus"/></svg><span>New tab</span></button>
       <nav class="side-nav" aria-label="Main navigation">
         <button class="side-link active" id="side-home"><svg><use href="#i-home"/></svg><span>Home</span></button>
+        <button class="side-link" id="side-ai"><svg><use href="#i-spark"/></svg><span>AI</span></button>
+        <button class="side-link" id="side-movies"><svg><use href="#i-film"/></svg><span>Movies</span></button>
         <button class="side-link" id="side-games"><svg><use href="#i-gamepad"/></svg><span>Games</span></button>
-        <button class="side-link" id="side-movies"><svg><use href="#i-play"/></svg><span>HALO Movies</span></button>
-        <button class="side-link" id="side-bookmarks"><svg><use href="#i-bookmark"/></svg><span>Links</span></button>
+        <button class="side-link" id="side-bookmarks"><svg><use href="#i-link"/></svg><span>Links</span></button>
         <button class="side-link" id="side-history"><svg><use href="#i-clock"/></svg><span>History</span></button>
         <div class="side-divider"></div>
         <button class="side-link" id="side-settings"><svg><use href="#i-sliders"/></svg><span>Settings</span></button>
-        <button class="side-link" id="side-privacy"><svg><use href="#i-shield"/></svg><span>Privacy &amp; terms</span></button>
+        <button class="side-link" id="side-privacy"><svg><use href="#i-shield"/></svg><span>Privacy &amp; Terms</span></button>
+        <button class="side-link" id="side-collapse" aria-label="Collapse sidebar"><svg><use href="#i-collapse"/></svg><span>Collapse</span></button>
       </nav>
-      <div class="side-footer"><span class="side-dot"></span><span>HALO Browser</span></div>
     </aside>
     <div id="workspace">
     <!-- tab strip -->
@@ -79,6 +84,7 @@
       </form>
 
       <button class="pill" id="engine-pill" title="Proxy engine status"><i class="dot"></i><span id="engine-pill-text">Starting</span></button>
+      <button class="ibtn" id="open-ai" title="HALO AI" aria-label="HALO AI"><svg><use href="#i-spark"/></svg></button>
       <button class="ibtn" id="open-games" title="Games" aria-label="Games"><svg><use href="#i-gamepad"/></svg></button>
       <button class="ibtn" id="bookmark" title="Bookmark this page" aria-label="Bookmark this page"><svg><use href="#i-star"/></svg></button>
       <button class="ibtn" id="open-bookmarks" title="Bookmarks" aria-label="Bookmarks"><svg><use href="#i-bookmark"/></svg></button>
@@ -99,7 +105,7 @@
 
         <form id="home-form" class="omnibox big" autocomplete="off">
           <svg class="lead"><use href="#i-search"/></svg>
-          <input id="home-input" type="text" spellcheck="false" placeholder="Search privately or enter address" aria-label="Search">
+          <input id="home-input" type="text" spellcheck="false" placeholder="Surf the web.." aria-label="Search">
         </form>
 
         <div class="favs" id="favs" aria-label="Favorites"></div>
@@ -107,12 +113,12 @@
         <button class="btn ghost games-btn" id="home-games"><svg><use href="#i-gamepad"/></svg><span>Game library</span></button>
 
         <section class="report" id="report">
-          <button class="report-head" id="report-toggle" aria-expanded="true" aria-controls="report-body">
+          <button class="report-head" id="report-toggle" aria-expanded="false" aria-controls="report-body">
             <svg class="shield"><use href="#i-shield"/></svg>
             <span>Connection report</span>
             <svg class="chev"><use href="#i-chevron"/></svg>
           </button>
-          <div class="report-body" id="report-body">
+          <div class="report-body" id="report-body" hidden>
             <div class="report-line"><b id="rep-big">Starting proxy engine…</b></div>
             <dl class="report-grid">
               <dt>Engine</dt><dd id="rep-engine">Starting…</dd>
@@ -138,6 +144,7 @@
         <section class="movies-shelf"><div class="movies-shelf-head"><h2>Streaming destinations</h2><span>OPEN THROUGH HALO</span></div><div class="provider-row" id="movies-providers"></div></section>
         <section class="movies-open-panel"><div><span class="movies-eyebrow">YOUR PLAYER</span><h2>Open a video page in HALO</h2><p>Paste a streaming page URL from a service you are authorized to use. HALO will open the page through its Scramjet browser engine.</p></div><form id="movies-player-form"><input id="movies-player-url" type="url" placeholder="https://…" required><button type="submit">OPEN IN HALO</button></form></section>
       </section>
+      <section id="ai" class="ai-view hidden" aria-label="HALO AI"><iframe id="ai-frame" title="HALO AI" allow="microphone; clipboard-write; fullscreen; autoplay"></iframe></section>
       <section id="games" class="games hidden" aria-label="Game library">
         <div class="games-hero">
           <div class="games-kicker"><span class="games-kicker-dot"></span> HALO ARCADE</div>
