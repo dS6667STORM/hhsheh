@@ -5,9 +5,6 @@
 
 import { acceptWisp } from "./wisp.js";
 
-// Server-side TMDB v4 token. Do not move this into public/ browser files.
-const TMDB_READ_ACCESS_TOKEN = "eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiI5ZTc4MTMyZTg3Y2QwOTRiNzA3OGQwOTkwZWFlY2QzYiIsIm5iZiI6MTc5NDQ4NjE3NC44ODk5OTk5LCJzdWIiOiI2YWY1YWY5ZTdhYmMyMGI3ZDBjYzY3NDAiLCJzY29wZXMiOlsiYXBpX3JlYWQiXSwidmVyc2lvbiI6MX0.kWRcDctUOE5GJcWVoPJ7ZGm1n3nlZgjoK_D2hkf_PMQ";
-
 const buckets = new Map(); // ip -> { count, resetAt }  (per isolate, best effort)
 
 function clientIp(request) {
@@ -104,7 +101,9 @@ async function handleWisp(request, env) {
   }
   const url = new URL(request.url);
   const origin = request.headers.get("Origin");
-  if (!origin || !allowedHost(env, new URL(origin).host, url.host)) {
+  let originHost = "";
+  try { originHost = origin ? new URL(origin).host : ""; } catch {} // "Origin: null" etc. is not a valid URL
+  if (!originHost || !allowedHost(env, originHost, url.host)) {
     return new Response("Forbidden origin", { status: 403 });
   }
   const ip = clientIp(request);
