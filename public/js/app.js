@@ -16,7 +16,8 @@ const LS = {
 };
 
 const SEARCH = {
-  duckduckgo: "https://duckduckgo.com/?q=%s",
+  duckduckgo: "https://html.duckduckgo.com/html/?q=%s",       // no-JS results page: loads far faster through the proxy
+  "duckduckgo-full": "https://duckduckgo.com/?q=%s",           // the full JavaScript site
   bing: "https://www.bing.com/search?q=%s",
   brave: "https://search.brave.com/search?q=%s",
 };
@@ -105,7 +106,7 @@ function toUrl(input) {
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(v)) return sanitize(v);
   if (/^(localhost|\d{1,3}(\.\d{1,3}){3})(:\d+)?([\/?#].*)?$/i.test(v)) return sanitize("http://" + v);
   if (/^[^\s]+\.[a-z]{2,}(:\d+)?([\/?#].*)?$/i.test(v)) return sanitize("https://" + v);
-  return SEARCH[state.settings.engine].replace("%s", encodeURIComponent(v));
+  return (SEARCH[state.settings.engine] || SEARCH.duckduckgo).replace("%s", encodeURIComponent(v));
 }
 function sanitize(u) {
   try {
@@ -203,7 +204,50 @@ async function checkWisp(fresh) {
   renderStatus();
 }
 
+// Warm-up: while the user reads the start page, open the Wisp socket and a TLS session to the sites they use
+// (search engine, favorites, most-visited) by fetching each site's tiny /robots.txt through the proxy, so the
+// first real visit skips the cold start. Re-runs when the app comes back to the foreground. Skipped on Data Saver.
+let lastWarm = 0;
+function warmHosts() {
+  const hosts = new Set();
+  const add = (u) => { try { const x = new URL(u); if (/^https?:$/.test(x.protocol)) hosts.add(x.origin); } catch {} };
+  add((SEARCH[state.settings.engine] || SEARCH.duckduckgo).replace("%s", ""));
+  state.favorites.forEach((f) => add(f.url));
+  const count = {};
+  for (const h of state.history.slice(0, 100)) { try { const o = new URL(h.url).origin; count[o] = (count[o] || 0) + 1; } catch {} }
+  Object.keys(count).sort((a, b) => count[b] - count[a]).forEach(add);
+  return [...hosts].slice(0, 5);
+}
+function warmOne(origin) {
+  try {
+    const ifr = document.createElement("iframe");
+    ifr.setAttribute("aria-hidden", "true"); ifr.tabIndex = -1;
+    ifr.style.cssText = "position:fixed;left:-9999px;top:0;width:1px;height:1px;border:0;opacity:0;pointer-events:none";
+    document.body.appendChild(ifr);
+    const done = () => { try { ifr.remove(); } catch {} };
+    ifr.addEventListener("load", () => setTimeout(done, 300));
+    setTimeout(done, 15000);
+    state.controller.createFrame(ifr).go(origin + "/robots.txt");
+  } catch {}
+}
+function warmUp() {
+  if (!state.ready || (navigator.connection && navigator.connection.saveData)) return;
+  lastWarm = Date.now();
+  warmHosts().forEach((origin, i) => setTimeout(() => warmOne(origin), 300 + i * 700));
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && Date.now() - lastWarm > 45000) warmUp();
+});
+
+// A failed start (flaky network, service worker still installing) is retried twice before the error is shown.
 async function initProxy() {
+  for (let i = 0; i < 3; i++) {
+    await initProxyOnce();
+    if (state.ready) return;
+    if (i < 2) await new Promise((r) => setTimeout(r, 1200 * (i + 1)));
+  }
+}
+async function initProxyOnce() {
   let step = "Checking browser support";
   setEngine("starting");
   try {
@@ -257,6 +301,7 @@ async function initProxy() {
     state.controller = controller;
     state.ready = true;
     setEngine("ready");
+    warmUp();
   } catch (err) {
     console.error(err);
     state.ready = false;
@@ -329,6 +374,9 @@ function navigate(tab, input, title) {
     tab.title = title || hostOf(url);
     render();
     startProgress();
+    // Watchdog: a page that never finishes must not leave the tab spinning forever.
+    clearTimeout(tab.watchdog);
+    tab.watchdog = setTimeout(() => { if (tab.loading) { tab.loading = false; endProgress(); render(); toast("This page is taking too long. Try reloading it."); } }, 45000);
     tab.frame.go(url);
   } catch (err) {
     console.error(err);
@@ -341,6 +389,7 @@ function realUrl(tab) {
   try { const u = tab.frame && tab.frame.url; return u ? String(u) : tab.url; } catch { return tab.url; }
 }
 function onFrameLoad(tab) {
+  clearTimeout(tab.watchdog);
   tab.loading = false;
   tab.url = realUrl(tab);
   try {
@@ -621,7 +670,8 @@ const games = createGamesUI({
 function openMovies() {
   let tab = currentTab();
   if (!tab || tab.frame) tab = newTab();
-  tab.games = false; tab.ai = false; tab.movies = true; tab.title = "HALO Movies";
+  tab.games = false; tab.ai = false; tab.movies = true; tab.title = "HALO Cinema";
+  const cf = $("cinema-frame"); if (!cf.getAttribute("src")) cf.src = "/cinema.html";   // loaded once, then kept alive
   render();
 }
 function openAI() {
@@ -644,9 +694,9 @@ function runCommand(input) {
   const cmd = parseCommand(input);
   if (!cmd) return false;
   if (cmd.name === "games") openGames(cmd.arg);
-  else if (cmd.name === "movies") openMovies();
+  else if (cmd.name === "movies" || cmd.name === "cinema") openMovies();
   else if (cmd.name === "ai") openAI();
-  else toast("Unknown command. Try halo//games, halo//movies or halo//ai");
+  else toast("Unknown command. Try halo//games, halo//cinema or halo//ai");
   return true;
 }
 
@@ -679,54 +729,6 @@ $("open-history").onclick = () => openPanel("history");
 $("open-settings").onclick = () => openPanel("settings");
 $("open-games").onclick = () => openGames();
 $("home-games").onclick = () => openGames();
-$("movies-browse").onclick = () => $("movies-search").focus();
-const movieCollections = [
-  ["Silent-era classics", "silent film public domain", "#b7a38a", "01"],
-  ["Golden-age cinema", "classic cinema public domain", "#7d8fa8", "02"],
-  ["Vintage animation", "public domain vintage animation", "#9d7c9f", "03"],
-  ["Documentary films", "public domain documentary films", "#718f83", "04"],
-  ["Classic science fiction", "public domain science fiction films", "#748eaa", "05"],
-  ["Short films", "public domain short films", "#a1846e", "06"]
-];
-const mc = $("movies-cards");
-movieCollections.forEach(([name, query, color, num]) => { const a=document.createElement("button"); a.className="movie-collection"; a.style.setProperty("--poster-tone",color); a.innerHTML=`<span class="collection-number">${num}</span><span class="collection-art">HALO</span><strong>${name}</strong><small>Explore the collection</small>`; a.onclick=()=>openMoviePage(`https://archive.org/search?query=${encodeURIComponent(query)}`,name); mc.appendChild(a); });
-const providers = [["YouTube","https://www.youtube.com/"],["PBS","https://www.pbs.org/video/"],["Internet Archive","https://archive.org/details/movies"],["Kanopy","https://www.kanopy.com/"]];
-providers.forEach(([name,url])=>{const b=document.createElement("button");b.className="provider-card";b.textContent=name;b.onclick=()=>openMoviePage(url,name);$("movies-providers").appendChild(b);});
-function openMoviePage(url,title){ const t=currentTab(); if(!t)return; const splash=$("movies-loading"); if(splash){splash.classList.add("show");splash.setAttribute("aria-hidden","false");} setTimeout(()=>{ if(splash){splash.classList.remove("show");splash.setAttribute("aria-hidden","true");} navigate(t,url,title); },90); }
-async function searchMoviePosters(query) {
-  const shelf = $("movies-results-shelf"), grid = $("movies-results");
-  shelf.hidden = false; grid.replaceChildren();
-  const status = document.createElement("p");
-  status.className = "movies-results-status"; status.textContent = "Searching the movie catalog…";
-  grid.appendChild(status);
-  try {
-    const response = await fetch(`/api/movies/search?q=${encodeURIComponent(query)}`, { headers: { Accept: "application/json" } });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error || "Movie search is unavailable.");
-    grid.replaceChildren();
-    if (!data.results?.length) { status.textContent = "No matching movies found."; grid.appendChild(status); return; }
-    for (const item of data.results) {
-      const card = document.createElement("button");
-      card.type = "button"; card.className = "movie-result-card";
-      const poster = document.createElement("img");
-      poster.alt = ""; poster.loading = "lazy"; poster.decoding = "async"; poster.width = 76; poster.height = 114;
-      if (item.poster_path) poster.src = `/api/movies/poster?path=${encodeURIComponent(item.poster_path)}`;
-      else poster.classList.add("poster-missing");
-      const copy = document.createElement("span"); copy.className = "movie-result-copy";
-      const title = document.createElement("strong"); title.textContent = item.title + (item.year ? ` (${item.year})` : "");
-      const overview = document.createElement("small"); overview.textContent = item.overview || "No description available.";
-      const action = document.createElement("em"); action.textContent = "Find a playable page →";
-      copy.append(title, overview, action); card.append(poster, copy);
-      card.addEventListener("click", () => openMoviePage(`https://archive.org/search?query=${encodeURIComponent(item.title + " movie")}`, item.title));
-      grid.appendChild(card);
-    }
-  } catch (error) { status.textContent = error.message || "Movie search failed."; grid.replaceChildren(status); }
-}
-$("movies-search-form").onsubmit=e=>{
-  e.preventDefault(); const v=$("movies-search").value.trim();
-  if (v.length >= 2) searchMoviePosters(v);
-};
-$("movies-player-form").onsubmit=e=>{e.preventDefault();const v=$("movies-player-url").value.trim();if(v)openMoviePage(v,"HALO Player");};
 $("customize").onclick = () => openPanel("settings");
 $("panel-close").onclick = () => ($("panel").hidden = true);
 $("fullscreen").onclick = () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.(); };
