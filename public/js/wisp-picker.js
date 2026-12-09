@@ -13,15 +13,26 @@
 (function (root) {
   "use strict";
 
+  // Mobile networks (and Safari backgrounding) need more patient probes and faster demotion
+  // of dead servers. Desktop is tuned for the lowest possible time-to-first-Wisp-packet.
+  const isMobileLike = typeof navigator !== "undefined" && (
+    (navigator.maxTouchPoints > 0 && matchMedia("(pointer: coarse)").matches) ||
+    /iPhone|iPad|iPod|Android/i.test(navigator.userAgent || "")
+  );
   const DEFAULTS = {
-    waveSize: 6, waveDelayMs: 350, probeTimeoutMs: 3500, verifyTimeoutMs: 4000,
-    alpha: 0.3,                       // smoothing for the remembered latency
-    failThreshold: 2,                 // consecutive failures before a server is demoted
-    failBackoffMs: 6 * 3600e3,        // how long a demoted server stays at the back of the queue
-    bestTtlMs: 24 * 3600e3,           // reuse a stored winner this long
-    recheckMs: 3600e3,                // re-check a stored winner after this long
-    recheckTop: 3, recheckExplore: 2, // servers probed per re-check
-    switchRatio: 0.75, switchMinGainMs: 30,
+    // Desktop: larger waves + short delay = first answer arrives sooner.
+    // Mobile: smaller waves + more patience = fewer dropped sockets on flaky radios.
+    waveSize: isMobileLike ? 4 : 10,
+    waveDelayMs: isMobileLike ? 400 : 90,
+    probeTimeoutMs: isMobileLike ? 5000 : 1800,
+    verifyTimeoutMs: isMobileLike ? 5500 : 2400,
+    alpha: 0.4,                       // adapt quickly to a newly fast server
+    failThreshold: isMobileLike ? 1 : 2,
+    failBackoffMs: isMobileLike ? 2 * 3600e3 : 3 * 3600e3,
+    bestTtlMs: 24 * 3600e3,
+    recheckMs: isMobileLike ? 15 * 60e3 : 30 * 60e3,
+    recheckTop: 3, recheckExplore: 3,
+    switchRatio: 0.8, switchMinGainMs: 25,
   };
   const KEY_STATS = "wispStats";
   const KEY_BEST = "wispBest";
