@@ -5,9 +5,6 @@
 
 import { acceptWisp } from "./wisp.js";
 
-// Server-side TMDB v4 token. Do not move this into public/ browser files.
-const TMDB_READ_ACCESS_TOKEN = "eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiI5ZTc4MTMyZTg3Y2QwOTRiNzA3OGQwOTkwZWFlY2QzYiIsIm5iZiI6MTc5NDQ4NjE3NC44ODk5OTk5LCJzdWIiOiI2YWY1YWY5ZTdhYmMyMGI3ZDBjYzY3NDAiLCJzY29wZXMiOlsiYXBpX3JlYWQiXSwidmVyc2lvbiI6MX0.kWRcDctUOE5GJcWVoPJ7ZGm1n3nlZgjoK_D2hkf_PMQ";
-
 const buckets = new Map(); // ip -> { count, resetAt }  (per isolate, best effort)
 
 function clientIp(request) {
@@ -37,10 +34,100 @@ function allowedHost(env, host, ownHost) {
 }
 
 
-// HALO Movies metadata and poster proxy. TMDB credentials stay server-side.
-async function handleMoviesApi(request, env) {
+// Allowlist for the TMDB catalog proxy: only these paths/params ever reach TMDB.
+const TMDB_PATHS = [
+  /^\/trending\/(all|movie|tv)\/(day|week)$/,
+  /^\/(movie|tv)\/(popular|top_rated|now_playing|upcoming|on_the_air|airing_today)$/,
+  /^\/discover\/(movie|tv)$/, /^\/search\/multi$/,
+  /^\/(movie|tv)\/\d{1,9}$/, /^\/tv\/\d{1,9}\/season\/\d{1,3}$/,
+];
+const TMDB_PARAMS = { page: /^\d{1,3}$/, query: /^.{1,100}$/, with_genres: /^[\d,|]{1,20}$/, sort_by: /^[a-z_.]{1,40}$/, append_to_response: /^[a-z_,]{1,40}$/ };
+const POSTER_SIZES = ["w185", "w300", "w342", "w500", "w780", "w1280"];
+const SWR = "public, max-age=600, stale-while-revalidate=86400";
+
+// fetch with one quick retry on network errors, 429 and 5xx (never throws).
+async function fetchRetry(input, init) {
+  let last = null;
+  for (let i = 0; i < 2; i++) {
+    try { const r = await fetch(input, init); if (r.status < 500 && r.status !== 429) return r; last = r; } catch { last = null; }
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  return last || new Response(null, { status: 502 });
+}
+
+// One upstream call per identical in-flight request (a row of cards often asks for the same thing twice).
+const inflight = new Map();
+async function coalesce(k, fn) {
+  let p = inflight.get(k);
+  if (!p) { p = fn().finally(() => inflight.delete(k)); inflight.set(k, p); }
+  return (await p).clone();
+}
+// Same request, same cache entry, whatever the query-string order.
+const canonKey = (url) => new Request(`${url.origin}${url.pathname}?${new URLSearchParams([...url.searchParams].sort())}`);
+// Send the browser only the fields Cinema renders (TMDB responses are several times larger).
+function slim(d) {
+  const pick = (x) => ({ id: x.id, media_type: x.media_type, title: x.title, name: x.name, backdrop_path: x.backdrop_path, poster_path: x.poster_path, vote_average: x.vote_average, overview: String(x.overview || "").slice(0, 300), release_date: x.release_date, first_air_date: x.first_air_date });
+  if (Array.isArray(d.results)) return { results: d.results.map(pick), total_pages: d.total_pages };
+  if (Array.isArray(d.episodes)) return { episodes: d.episodes.map((e) => ({ episode_number: e.episode_number, name: e.name, overview: String(e.overview || "").slice(0, 220), still_path: e.still_path })) };
+  if (d.seasons || d.runtime !== undefined || d.videos) return {
+    id: d.id, overview: d.overview, runtime: d.runtime, number_of_seasons: d.number_of_seasons, genres: d.genres,
+    seasons: (d.seasons || []).map((z) => ({ season_number: z.season_number, name: z.name })),
+    credits: { cast: (d.credits?.cast || []).slice(0, 6).map((c) => ({ name: c.name })) },
+    videos: { results: (d.videos?.results || []).filter((v) => v.site === "YouTube").slice(0, 8).map((v) => ({ key: v.key, site: v.site, type: v.type, official: v.official })) },
+  };
+  return d;
+}
+
+// HALO Cinema metadata and poster proxy. TMDB credentials stay server-side.
+async function handleMoviesApi(request, env, ctx) {
   const url = new URL(request.url);
   const cache = caches.default;
+  if (url.pathname === "/api/movies/archive") {
+    const quiet = { "Cache-Control": "no-store" };
+    const title = (url.searchParams.get("title") || "").replace(/[^\p{L}\p{N} ]+/gu, " ").replace(/\s+/g, " ").trim().slice(0, 100);
+    if (title.length < 2) return Response.json({ results: [] }, { headers: quiet });
+    if (rateLimited("arc:" + clientIp(request), 120)) return Response.json({ error: "Too many requests." }, { status: 429, headers: { ...quiet, "Retry-After": "60" } });
+    const key = canonKey(url);
+    const cached = await cache.match(key);
+    if (cached) return cached;
+    const up = new URL("https://archive.org/advancedsearch.php");
+    up.searchParams.set("q", `title:("${title}") AND mediatype:movies AND collection:feature_films`);
+    for (const f of ["identifier", "title", "year"]) up.searchParams.append("fl[]", f);
+    up.searchParams.set("sort[]", "downloads desc");
+    up.searchParams.set("rows", "5");
+    up.searchParams.set("output", "json");
+    const r = await fetchRetry(up, { headers: { Accept: "application/json" }, cf: { cacheEverything: true, cacheTtl: 86400 } });
+    if (!r.ok) return Response.json({ error: "Internet Archive request failed." }, { status: 502, headers: quiet });
+    const d = await r.json();
+    const results = (d.response?.docs || []).filter((x) => /^[A-Za-z0-9._-]{1,100}$/.test(x.identifier || "")).map((x) => ({ id: x.identifier, title: String(x.title || "").slice(0, 180), year: String(x.year || "").slice(0, 4) }));
+    const out = Response.json({ results }, { headers: { "Cache-Control": "public, max-age=86400, stale-while-revalidate=604800" } });
+    ctx.waitUntil(cache.put(key, out.clone()));
+    return out;
+  }
+  if (url.pathname === "/api/movies/tmdb") {
+    const path = url.searchParams.get("path") || "";
+    const noStore = { "Cache-Control": "no-store" };
+    if (!TMDB_PATHS.some((re) => re.test(path))) return Response.json({ error: "Unsupported catalog path." }, { status: 400, headers: noStore });
+    if (!env.TMDB_READ_ACCESS_TOKEN && !env.TMDB_API_KEY) return Response.json({ error: "HALO Cinema is not configured. Add TMDB_READ_ACCESS_TOKEN as a Worker secret." }, { status: 503, headers: noStore });
+    const key = canonKey(url);
+    const cached = await cache.match(key);          // cache hits skip the rate limiter and TMDB entirely
+    if (cached) return cached;
+    if (rateLimited("tmdb:" + clientIp(request), 600)) return Response.json({ error: "Too many requests." }, { status: 429, headers: { ...noStore, "Retry-After": "60" } });
+    return coalesce(key.url, async () => {
+      const upstream = new URL("https://api.themoviedb.org/3" + path);
+      for (const [name, re] of Object.entries(TMDB_PARAMS)) { const v = url.searchParams.get(name); if (v && re.test(v)) upstream.searchParams.set(name, v); }
+      upstream.searchParams.set("include_adult", "false");
+      upstream.searchParams.set("language", "en-US");
+      const headers = { Accept: "application/json" };
+      if (env.TMDB_READ_ACCESS_TOKEN) headers.Authorization = `Bearer ${env.TMDB_READ_ACCESS_TOKEN}`;
+      else upstream.searchParams.set("api_key", env.TMDB_API_KEY);
+      const response = await fetchRetry(upstream, { headers, cf: { cacheEverything: true, cacheTtl: 600 } });
+      if (!response.ok) return Response.json({ error: "Movie database request failed." }, { status: 502, headers: noStore });
+      const out = new Response(JSON.stringify(slim(await response.json())), { headers: { "Content-Type": "application/json", "Cache-Control": SWR } });
+      ctx.waitUntil(cache.put(key, out.clone()));   // respond now, cache in the background
+      return out;
+    });
+  }
   if (url.pathname === "/api/movies/search") {
     const query = (url.searchParams.get("q") || "").trim().slice(0, 100);
     if (query.length < 2) return Response.json({ results: [] }, { headers: { "Cache-Control": "no-store" } });
@@ -68,23 +155,24 @@ async function handleMoviesApi(request, env) {
       poster_path: typeof x.poster_path === "string" && /^\/[A-Za-z0-9/_-]+\.(jpg|jpeg|png|webp)$/i.test(x.poster_path) ? x.poster_path : null
     }));
     const out = Response.json({ results }, { headers: { "Cache-Control": "public, max-age=900" } });
-    await cache.put(key, out.clone());
+    ctx.waitUntil(cache.put(key, out.clone()));
     return out;
   }
   if (url.pathname === "/api/movies/poster") {
     const path = url.searchParams.get("path") || "";
     if (!/^\/[A-Za-z0-9/_-]+\.(jpg|jpeg|png|webp)$/i.test(path) || path.includes("..")) return new Response("Invalid poster path", { status: 400 });
-    const key = new Request(new URL(`/api/movies/poster?path=${encodeURIComponent(path)}`, url.origin));
+    const size = POSTER_SIZES.includes(url.searchParams.get("size")) ? url.searchParams.get("size") : "w500";
+    const key = new Request(new URL(`/api/movies/poster?path=${encodeURIComponent(path)}&size=${size}`, url.origin));
     const cached = await cache.match(key);
     if (cached) return cached;
-    const upstream = await fetch(`https://image.tmdb.org/t/p/w500${path}`, { headers: { Accept: "image/avif,image/webp,image/*" } });
+    const upstream = await fetchRetry(`https://image.tmdb.org/t/p/${size}${path}`, { headers: { Accept: "image/avif,image/webp,image/*" }, cf: { cacheEverything: true, cacheTtl: 2592000 } });
     if (!upstream.ok || !upstream.headers.get("content-type")?.startsWith("image/")) return new Response("Poster unavailable", { status: 404 });
     const out = new Response(upstream.body, { headers: {
       "Content-Type": upstream.headers.get("content-type") || "image/jpeg",
-      "Cache-Control": "public, max-age=86400, stale-while-revalidate=604800",
+      "Cache-Control": "public, max-age=2592000, immutable",
       "X-Content-Type-Options": "nosniff"
     }});
-    await cache.put(key, out.clone());
+    ctx.waitUntil(cache.put(key, out.clone()));
     return out;
   }
   return new Response("Not found", { status: 404 });
@@ -104,7 +192,9 @@ async function handleWisp(request, env) {
   }
   const url = new URL(request.url);
   const origin = request.headers.get("Origin");
-  if (!origin || !allowedHost(env, new URL(origin).host, url.host)) {
+  let originHost = "";
+  try { originHost = origin ? new URL(origin).host : ""; } catch {} // "Origin: null" etc. is not a valid URL
+  if (!originHost || !allowedHost(env, originHost, url.host)) {
     return new Response("Forbidden origin", { status: 403 });
   }
   const ip = clientIp(request);
@@ -124,13 +214,18 @@ async function handleWisp(request, env) {
   const headers = new Headers(request.headers);
   headers.delete("Cookie");
   if (env.WISP_SHARED_SECRET) headers.set("X-Halo-Secret", env.WISP_SHARED_SECRET);
-  return fetch(target.toString(), { headers, method: "GET" });
+  // Your Wisp backend is down, slow or refusing us: fall back to the built-in Wisp instead of failing the tab.
+  try {
+    const res = await Promise.race([fetch(target.toString(), { headers, method: "GET" }), new Promise((r) => setTimeout(() => r(null), 4000))]);
+    if (res && res.status === 101 && res.webSocket) return res;
+  } catch {}
+  return acceptWisp(env, request);
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
-    if (url.pathname.startsWith("/api/movies/")) return handleMoviesApi(request, env);
+    if (url.pathname.startsWith("/api/movies/")) return handleMoviesApi(request, env, ctx);
     if (url.pathname === "/wisp" || url.pathname.startsWith("/wisp/")) {
       return handleWisp(request, env);
     }
