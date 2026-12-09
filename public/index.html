@@ -53,7 +53,7 @@
       <nav class="side-nav" aria-label="Main navigation">
         <button class="side-link active" id="side-home"><svg><use href="#i-home"/></svg><span>Home</span></button>
         <button class="side-link" id="side-ai"><svg><use href="#i-spark"/></svg><span>AI</span></button>
-        <button class="side-link" id="side-movies"><svg><use href="#i-film"/></svg><span>Movies</span></button>
+        <button class="side-link" id="side-movies"><svg><use href="#i-film"/></svg><span>Cinema</span></button>
         <button class="side-link" id="side-games"><svg><use href="#i-gamepad"/></svg><span>Games</span></button>
         <button class="side-link" id="side-bookmarks"><svg><use href="#i-link"/></svg><span>Links</span></button>
         <button class="side-link" id="side-history"><svg><use href="#i-clock"/></svg><span>History</span></button>
@@ -132,18 +132,7 @@
 
         <button class="customize" id="customize"><svg><use href="#i-pencil"/></svg><span>Customize</span></button>
       </section>
-      <section id="movies" class="movies hidden" aria-label="HALO Movies">
-        <div class="movies-topbar"><div class="movies-brand"><span class="movies-brand-mark">H</span><span>HALO <b>MOVIES</b></span></div><span class="movies-tag">CINEMA, REIMAGINED</span></div>
-        <section class="movies-feature">
-          <div class="movies-feature-copy"><span class="movies-eyebrow">WELCOME TO HALO MOVIES</span><h1>Stories worth<br><em>staying in for.</em></h1><p>Discover films and shows, then open a streaming page inside HALO Browser.</p><button class="movies-primary" id="movies-browse">EXPLORE MOVIES</button></div>
-          <div class="movies-feature-art" aria-hidden="true"><span>H</span><i></i></div>
-        </section>
-        <div class="movies-search-row"><form id="movies-search-form"><input id="movies-search" type="search" placeholder="Search movies, shows, or providers" aria-label="Search movies and shows"><button type="submit">SEARCH</button></form><span>Playback opens in HALO's proxied browser tab.</span></div>
-        <section class="movies-results-shelf" id="movies-results-shelf" hidden aria-live="polite"><div class="movies-shelf-head"><h2>Search results</h2><span>POSTERS VIA HALO PROXY</span></div><div class="movies-results" id="movies-results"></div></section>
-        <section class="movies-shelf"><div class="movies-shelf-head"><h2>Explore movie collections</h2><span>PUBLIC-DOMAIN DISCOVERY</span></div><div class="movies-cards" id="movies-cards"></div></section>
-        <section class="movies-shelf"><div class="movies-shelf-head"><h2>Streaming destinations</h2><span>OPEN THROUGH HALO</span></div><div class="provider-row" id="movies-providers"></div></section>
-        <section class="movies-open-panel"><div><span class="movies-eyebrow">YOUR PLAYER</span><h2>Open a video page in HALO</h2><p>Paste a streaming page URL from a service you are authorized to use. HALO will open the page through its Scramjet browser engine.</p></div><form id="movies-player-form"><input id="movies-player-url" type="url" placeholder="https://…" required><button type="submit">OPEN IN HALO</button></form></section>
-      </section>
+      <section id="movies" class="movies hidden" aria-label="HALO Cinema"><iframe id="cinema-frame" title="HALO Cinema" allow="autoplay; encrypted-media; fullscreen; picture-in-picture"></iframe></section>
       <section id="ai" class="ai-view hidden" aria-label="HALO AI"><iframe id="ai-frame" title="HALO AI" allow="microphone; clipboard-write; fullscreen; autoplay"></iframe></section>
       <section id="games" class="games hidden" aria-label="Game library">
         <div class="games-hero">
