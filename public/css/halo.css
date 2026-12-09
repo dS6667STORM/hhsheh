@@ -426,3 +426,6 @@ svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .fav-slot:has(.fav-tile.empty){display:none} /* only show filled favorites + the add button */
 
 .ai-view{position:absolute;inset:0;z-index:1;background:var(--bg)}.ai-view iframe{width:100%;height:100%;border:0;display:block}.ai-view.hidden{display:none}
+
+/* HALO Cinema: the Netflix-style UI lives in /cinema.html, shown full-bleed here */
+.movies{padding:0;overflow:hidden}.movies iframe{display:block;width:100%;height:100%;border:0;background:#141414}
