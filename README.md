@@ -17,7 +17,7 @@ Scramjet rewrites pages inside the visitor's browser, which Cloudflare serves fi
 
 1. **Listed / custom server (default: Auto)** – pick one from `public/wisp-servers.json` (edit that file to change the list), choose *Auto* (first to answer), or enter your own `wss://` address in Customize → *Wisp server*. Per browser; bypasses the Worker. *Test listed servers* shows which are alive.
 2. **External server** – `WISP_ORIGIN` secret set: the Worker forwards `/wisp/` to a Wisp server you host (`Deploy/`, any ~$5 VPS). Best compatibility.
-3. **Built-in (fallback)** – no secret set: `src/wisp.js` runs a Wisp v1 server inside the Worker using `cloudflare:sockets`. Works with zero extra hosting, but Cloudflare's limits apply: TCP only (no UDP), and Workers generally can't reach sites that are themselves behind Cloudflare. Per-session stream cap and port allow-list are set by `WISP_MAX_STREAMS` (default 400) and `WISP_ALLOWED_PORTS` (default `80,443,8080,8443`).
+3. **Built-in (fallback)** – no secret set: `src/wisp.js` runs a Wisp v1 server inside the Worker using `cloudflare:sockets`. Works with zero extra hosting, but Cloudflare's limits apply: TCP only (no UDP), and Workers generally can't reach sites that are themselves behind Cloudflare. Per-session stream cap and port allow-list are set by `WISP_MAX_STREAMS` (default 100) and `WISP_ALLOWED_PORTS` (default `80,443,8080,8443`).
 
 The new-tab page's **Connection report** shows which backend is active.
 
@@ -69,7 +69,7 @@ Local dev: copy `.dev.vars.example` to `.dev.vars`, run a Wisp server locally, t
 
 ## Games
 
-Type **`halo//games`** in the address bar or the new-tab search box (add a search: `halo//games slope`), use the gamepad button in the toolbar, or **Game library** on the new-tab page to open a searchable library of 77,000+ games.
+Type **`halo//games`** in the address bar or the new-tab search box (add a search: `halo//games slope`), use the gamepad button in the toolbar, or **Game library** on the new-tab page to open a searchable library of ~9,000 games.
 Search ignores punctuation (`1v1lol` finds `1v1.LOL`), you can filter by source, star favorites, and see recents.
 
 **Every game opens through the Scramjet proxy**, exactly as if you had typed its address in the bar. Nothing from a game is

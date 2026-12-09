@@ -1,12 +1,3 @@
-# HALO AI inside the browser + HALO Plus
-
-- New **AI** button (toolbar + sidebar) and `halo//ai` command open HALO AI (`public/ai.html`) in a browser tab.
-- HALO AI now has 11 no-key providers (Pollinations x6, LLM7 x4, Pollinations GET) with automatic failover, plus "add your own no-key endpoint".
-- New **HALO Hub** (Ctrl/Cmd+K): dashboard, model center (test latency, switch, reorder, on/off), chats (pin, folders, rename, export, temporary chat), memory, projects, study mode, image studio, code studio, web and files, voice and personalities, sync.
-- Composer gets file attach (PDF, DOCX, TXT, HTML, code, drag and drop), live web search with sources, and voice conversation.
-
----
-
 # HALO Browser — HALO OS game-library import
 
 - Merged the embedded HALO OS game catalog, Baby Gojo catalog, added-games catalog, and cloud-game entries into the existing browser catalog.
@@ -118,20 +109,3 @@ Redeploy the Wisp VPS too: `cd Deploy && docker compose up -d --build`.
 - Movie/player destinations continue through normal Scramjet navigation; reduced artificial cinema transition delay from 650 ms to 90 ms.
 - Added same-origin Worker endpoints for TMDB movie search and poster images. Credentials stay in a Worker secret, never browser code. Search results and poster images are edge-cached.
 - Added poster result cards to HALO Movies. Configure `TMDB_API_KEY` with `npx wrangler secret put TMDB_API_KEY` before deploying.
-
-## Bug-fix pass (2026-12-08)
-
-- **App failed to start**: `app.js` set `$("brand").textContent`, but the redesigned page has no `#brand`, so a TypeError stopped the whole script (no tabs, no engine, no buttons). Now null-guarded.
-- **Hardcoded TMDB token removed** from `src/worker.js` (it was unused, and shipped in source). Rotate that token in TMDB, then set `TMDB_READ_ACCESS_TOKEN` as a Worker secret.
-- **Dominum Games hub 404**: its catalogue URL contained a zero-width space and the file on disk had a mojibake name. File is now `dominum-games.html`; `data/all_games.csv` and `games.json` fixed; `build-games.mjs` strips invisible characters from URLs.
-- **Worker returned 500 for `Origin: null`** on `/wisp/` (uncaught `new URL`); it now answers 403.
-- **Games and Movies panes could show on top of each other**: `openGames()` did not clear the Movies flag.
-- **Address bar**: `localhost:3000/path` and bare IPv4 addresses were sent to the search engine; `example.com?q=1` too.
-- `Deploy/docker-compose.yml` now refuses to start without `WISP_SHARED_SECRET` (an empty secret left the Wisp server open).
-- README: stream-cap default (400) and catalogue size now match the code.
-- New `test/regression.test.mjs` (4 tests; `npm test` is now 56).
-
-## UI restyle: dark-green fabric shell
-- Left sidebar now shows labels: open tabs (with close buttons) and New tab at the top; Home, Movies, Games, Links, History, Settings, Privacy & Terms and a Collapse toggle (remembered) below. Phones keep the icon-only bar.
-- New-tab page: dark green fabric background, centred "halo" wordmark, "Surf the web.." search, engine status chip top right. No billing, plans or promo banners anywhere.
-- Connection report starts collapsed and opens itself if the engine or backend has a problem.
