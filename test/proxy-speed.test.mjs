@@ -11,7 +11,7 @@ test('default search uses the no-JS DuckDuckGo page; the full site stays selecta
 });
 
 test('engine warm-up runs once the controller is ready and respects Data Saver', () => {
-  assert.match(app, /setEngine\("ready"\);\s*warmUp\(\);/);
+  assert.match(app, /setEngine\("ready"\);[\s\S]*?else warmUp\(\);/);
   assert.match(app, /function warmUp\(\)[\s\S]*?saveData/);
   assert.match(app, /function warmOne\(origin\)[\s\S]*?createFrame\(ifr\)\.go\(/);
 });
