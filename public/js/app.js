@@ -180,9 +180,13 @@ function probeWisp(url, ms = 6000, cancel) {
   return new Promise((resolve) => {
     const t0 = performance.now(); let ws, done = false;
     const end = (ok) => { if (done) return; done = true; clearTimeout(timer); try { ws.close(); } catch {} resolve(ok ? Math.round(performance.now() - t0) : null); };
+    // Mobile Safari/Chrome need a slightly longer handshake; callers can still override ms.
     const timer = setTimeout(() => end(false), ms);
     if (cancel) cancel.push(() => end(false));
-    try { ws = new WebSocket(url); } catch { return end(false); }
+    try {
+      // No subprotocol: some public Wisp endpoints reject unexpected ones, especially on iOS.
+      ws = new WebSocket(url);
+    } catch { return end(false); }
     ws.binaryType = "arraybuffer";
     ws.onmessage = () => end(true);
     ws.onerror = ws.onclose = () => end(false);
@@ -211,12 +215,18 @@ let lastWarm = 0;
 function warmHosts() {
   const hosts = new Set();
   const add = (u) => { try { const x = new URL(u); if (/^https?:$/.test(x.protocol)) hosts.add(x.origin); } catch {} };
+  // Seed heavy sites first so TLS + Wisp streams are ready before the user navigates.
+  add("https://www.youtube.com/");
+  add("https://www.google.com/");
+  add("https://i.ytimg.com/");
+  add("https://www.gstatic.com/");
+  add("https://fonts.gstatic.com/");
   add((SEARCH[state.settings.engine] || SEARCH.duckduckgo).replace("%s", ""));
   state.favorites.forEach((f) => add(f.url));
   const count = {};
-  for (const h of state.history.slice(0, 100)) { try { const o = new URL(h.url).origin; count[o] = (count[o] || 0) + 1; } catch {} }
+  for (const h of state.history.slice(0, 150)) { try { const o = new URL(h.url).origin; count[o] = (count[o] || 0) + 1; } catch {} }
   Object.keys(count).sort((a, b) => count[b] - count[a]).forEach(add);
-  return [...hosts].slice(0, 5);
+  return [...hosts].slice(0, 12);
 }
 function warmOne(origin) {
   try {
@@ -225,18 +235,61 @@ function warmOne(origin) {
     ifr.style.cssText = "position:fixed;left:-9999px;top:0;width:1px;height:1px;border:0;opacity:0;pointer-events:none";
     document.body.appendChild(ifr);
     const done = () => { try { ifr.remove(); } catch {} };
-    ifr.addEventListener("load", () => setTimeout(done, 300));
-    setTimeout(done, 15000);
+    ifr.addEventListener("load", () => setTimeout(done, 150));
+    setTimeout(done, 8000);
+    // robots.txt is tiny and always present — opens the Wisp stream + TLS to that origin.
     state.controller.createFrame(ifr).go(origin + "/robots.txt");
   } catch {}
 }
 function warmUp() {
   if (!state.ready || (navigator.connection && navigator.connection.saveData)) return;
   lastWarm = Date.now();
-  warmHosts().forEach((origin, i) => setTimeout(() => warmOne(origin), 300 + i * 700));
+  // Fire the first six almost immediately so YouTube/Google/CDN streams exist before navigation.
+  warmHosts().forEach((origin, i) => setTimeout(() => warmOne(origin), i < 6 ? i * 50 : 300 + i * 200));
 }
+// Soft reconnect: when the tab returns from background (common on iOS Safari / Android Chrome),
+// re-warm the Wisp socket and, if the engine looks dead, try a quiet recovery.
+let lastReconnect = 0;
+async function softReconnect() {
+  if (!state.ready || Date.now() - lastReconnect < 8000) return;
+  lastReconnect = Date.now();
+  // Quick liveness probe of the current Wisp endpoint; if it fails, clear the stored winner so
+  // the next full start (or manual retry) races again. Desktop path is unchanged when healthy.
+  const url = state.wispUsed || ((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/wisp/");
+  const ok = await probeWisp(url, 4500);
+  if (ok !== null) {
+    warmUp();
+    return;
+  }
+  // Current server is silent. Forget the cached winner so a later initProxy picks a live one.
+  try {
+    const best = LS.get("wispBest", null);
+    if (best && best.url === state.wispUsed) LS.set("wispBest", null);
+  } catch {}
+  if (state.pages === 0) {
+    // No open pages: safe to rebuild the transport without disrupting the user.
+    state.ready = false;
+    setEngine("starting", "Reconnecting…");
+    await initProxy();
+  } else {
+    toast("Connection to the proxy server dropped. Reload a tab or open Connection report to recover.");
+  }
+}
+
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible" && Date.now() - lastWarm > 45000) warmUp();
+  if (document.visibilityState !== "visible") return;
+  if (Date.now() - lastWarm > 45000) warmUp();
+  // Mobile browsers often kill idle WebSockets when backgrounded; attempt a soft recovery.
+  if (Date.now() - lastWarm > 20000) softReconnect();
+});
+
+// Online event: network restored after offline (airplane mode, captive portal, etc.).
+window.addEventListener("online", () => {
+  if (state.ready) softReconnect();
+  else if (state.engine.phase === "error") {
+    toast("Network is back. Retrying the proxy engine…");
+    initProxy().then(() => checkWisp(true));
+  }
 });
 
 // A failed start (flaky network, service worker still installing) is retried twice before the error is shown.
@@ -271,7 +324,7 @@ async function initProxyOnce() {
       state.wispUsed = "";
       if (state.settings.wisp === "auto") {
         // Your own backend (WISP_ORIGIN) joins the race with a head start. The built-in Worker one stays the fallback.
-        const j = await withTimeout(getHealth(), 2500, "healthz timeout").catch(() => null);
+        const j = await withTimeout(getHealth(), 1800, "healthz timeout").catch(() => null);
         const ownBackend = Boolean(j && j.mode === "origin");
         const urls = ownBackend ? [own, ...state.wispList] : state.wispList;
         const pick = await picker.choose(urls, { prefer: ownBackend ? [own] : [] });
@@ -312,9 +365,17 @@ async function initProxyOnce() {
 /* ---------- tabs ---------- */
 function makeIframe(id) {
   const iframe = document.createElement("iframe");
-  // autoplay / encrypted-media / picture-in-picture are required for YouTube and other video players.
-  iframe.setAttribute("allow", "fullscreen; autoplay; encrypted-media; picture-in-picture; clipboard-read; clipboard-write; accelerometer; gyroscope; web-share");
+  // YouTube, Google media, and many games need these feature policies. Keep the list explicit so
+  // desktop and mobile behave the same; extra tokens are ignored by older browsers.
+  iframe.setAttribute("allow",
+    "fullscreen *; autoplay *; encrypted-media *; picture-in-picture *; " +
+    "clipboard-read *; clipboard-write *; accelerometer *; gyroscope *; web-share *; " +
+    "microphone *; camera *; display-capture *; " +
+    "geolocation *; payment *; usb *; xr-spatial-tracking *"
+  );
   iframe.setAttribute("allowfullscreen", "");
+  // Helps some media elements and cross-origin embeds on iOS Safari.
+  iframe.setAttribute("referrerpolicy", "no-referrer-when-downgrade");
   iframe.dataset.tab = id;
   $("frames").appendChild(iframe);
   return iframe;
@@ -668,11 +729,10 @@ const games = createGamesUI({
   onOpen: (game, url) => { const t = currentTab(); if (t) navigate(t, url, game.name); },
 });
 function openMovies() {
+  // Built-in Cinema catalog removed: Movies opens aether.st through the proxy.
   let tab = currentTab();
-  if (!tab || tab.frame) tab = newTab();
-  tab.games = false; tab.ai = false; tab.movies = true; tab.title = "HALO Cinema";
-  const cf = $("cinema-frame"); if (!cf.getAttribute("src")) cf.src = "/cinema.html";   // loaded once, then kept alive
-  render();
+  if (!tab) tab = newTab();
+  navigate(tab, "https://aether.st/", "Movies");
 }
 function openAI() {
   let tab = currentTab();
@@ -696,7 +756,7 @@ function runCommand(input) {
   if (cmd.name === "games") openGames(cmd.arg);
   else if (cmd.name === "movies" || cmd.name === "cinema") openMovies();
   else if (cmd.name === "ai") openAI();
-  else toast("Unknown command. Try halo//games, halo//cinema or halo//ai");
+  else toast("Unknown command. Try halo//games, halo//movies or halo//ai");
   return true;
 }
 
@@ -750,6 +810,61 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") $("panel").hidden = true;
 });
 
+/* ---------- online people counter ---------- */
+function presenceId() {
+  let id = LS.get("presenceId", "");
+  if (!id || id.length < 8) {
+    id = (crypto.randomUUID?.() || ("h" + Math.random().toString(36).slice(2) + Date.now().toString(36))).replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 36);
+    LS.set("presenceId", id);
+  }
+  return id;
+}
+function formatOnline(n, full) {
+  if (full) return (n != null ? n.toLocaleString() : "10,000") + " online · full";
+  if (n == null || n < 1) return "1 online";
+  return n === 1 ? "1 online" : n.toLocaleString() + " online";
+}
+function showOnline(n, full) {
+  state.online = n;
+  state.onlineFull = !!full;
+  const text = formatOnline(n, full);
+  for (const id of ["online-chip-text", "online-pill-text"]) {
+    const el = $(id); if (el) el.textContent = text;
+  }
+  const rep = $("rep-online");
+  if (rep) rep.textContent = n == null ? "—" : (full ? n.toLocaleString() + " / 10,000 (full)" : n.toLocaleString() + " / 10,000");
+  for (const id of ["online-chip", "online-pill"]) {
+    const el = $(id); if (el) el.hidden = false;
+  }
+}
+async function beatPresence() {
+  try {
+    const r = await fetch("/api/presence", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: presenceId() }),
+      cache: "no-store",
+    });
+    const j = await r.json().catch(() => null);
+    if (!j || typeof j.online !== "number") return;
+    showOnline(Math.max(1, j.online), j.full);
+    if (r.status === 503 && j.full && !state.onlineWarned) {
+      state.onlineWarned = true;
+      toast("HALO is at capacity (10,000 online). Try again in a bit.");
+    }
+  } catch {}
+}
+function startPresence() {
+  beatPresence();
+  setInterval(() => {
+    if (document.visibilityState === "visible") beatPresence();
+  }, 20000);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") beatPresence();
+  });
+}
+
 newTab();
 renderStatus();
 initProxy().then(checkWisp);
+startPresence();
