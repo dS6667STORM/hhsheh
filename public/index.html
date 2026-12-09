@@ -6,12 +6,18 @@
   <meta name="theme-color" content="#161617">
   <title>HALO Browser</title>
   <link rel="stylesheet" href="/css/halo.css">
+  <script>/* wallpaper before first paint (no flash) */try{var w=JSON.parse(localStorage.getItem("halo:wall"));if(w&&w.id&&w.id!=="none"){var d=document.documentElement,q=d.style;d.dataset.wall=w.id;q.setProperty("--wall-img",w.img||"none");q.setProperty("--wall-dim",w.dim==null?.25:w.dim);q.setProperty("--wall-blur",(w.blur||0)+"px");q.setProperty("--wall-scale",1.02+(w.blur||0)*.006);if(w.img&&w.img.indexOf("url(")===0){var l=document.createElement("link");l.rel="preload";l.as="image";l.href=w.img.slice(4,-1);document.head.appendChild(l)}}}catch(e){}</script>
   <!-- Start fetching the heavy proxy files immediately, in parallel with the page -->
   <link rel="preload" href="/scramjet/scramjet.wasm" as="fetch" type="application/wasm" crossorigin>
   <link rel="preload" href="/controller/controller.api.js" as="script">
   <link rel="preload" href="/libcurl/index.js" as="script">
   <link rel="preload" href="/wisp-servers.json" as="fetch" crossorigin>
   <link rel="modulepreload" href="/js/app.js">
+  <link rel="modulepreload" href="/js/boot.js">
+  <link rel="dns-prefetch" href="https://www.google.com">
+  <link rel="modulepreload" href="/js/games-ui.js">
+  <link rel="modulepreload" href="/js/games-core.js">
+  <link rel="prefetch" href="/js/extras.js" as="script">
   <!-- Games catalogue is loaded only when the Games section is opened. -->
   <link rel="preconnect" href="https://icons.duckduckgo.com">
 </head>
@@ -96,6 +102,8 @@
     </div>
 
     <main id="viewport">
+      <div id="wall" aria-hidden="true"><div class="wall-img"></div><div class="wall-dim"></div></div>
+      <div id="frame-loading" role="status" aria-live="polite"><div class="fl-stars"></div><b>halo</b><p id="fl-text">Connecting<span class="fl-dots"><u>.</u><u>.</u><u>.</u></span></p><small id="fl-sub"></small><i></i></div>
       <section id="newtab" class="newtab">
         <div class="status-chip" id="status-chip"><i class="dot"></i><span id="status-chip-text">Starting engine</span></div>
         <div class="online-chip" id="online-chip" hidden><span id="online-chip-text">— online</span></div>

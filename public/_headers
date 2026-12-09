@@ -13,19 +13,22 @@
 # instead of up to 30 days later.
 
 /scramjet/*
-  Cache-Control: public, max-age=600, stale-while-revalidate=2592000
+  Cache-Control: public, max-age=3600, stale-while-revalidate=2592000
 
 /controller/*
-  Cache-Control: public, max-age=600, stale-while-revalidate=2592000
+  Cache-Control: public, max-age=3600, stale-while-revalidate=2592000
 
 /libcurl/*
-  Cache-Control: public, max-age=600, stale-while-revalidate=2592000
+  Cache-Control: public, max-age=3600, stale-while-revalidate=2592000
 
 /wisp-servers.json
-  Cache-Control: public, max-age=300, stale-while-revalidate=86400
+  Cache-Control: public, max-age=900, stale-while-revalidate=86400
+
+/wallpapers/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=2592000
 
 /games/*
-  Cache-Control: public, max-age=600, stale-while-revalidate=86400
+  Cache-Control: public, max-age=1800, stale-while-revalidate=86400
 
 # Security headers that src/worker.js intends to send but that currently never reach asset responses
 # (same reason as above). Left OFF on purpose: Permissions-Policy would block camera, microphone and
