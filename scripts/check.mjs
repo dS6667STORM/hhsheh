@@ -6,6 +6,12 @@ const required = [
   "public/sw.js",
   "public/js/app.js",
   "public/js/wisp-picker.js",
+  "public/js/boot.js",
+  "public/js/extras.js",
+  "public/js/wallpapers.js",
+  "public/wallpapers/campfire.mp4",
+  "public/wallpapers/wukong.webp",
+  "public/wallpapers/moonlit-tree.webp",
   "public/js/games-core.js",
   "public/js/games-ui.js",
   "public/games/games.json", // run `npm run games` to rebuild it from data/*.csv
