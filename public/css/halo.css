@@ -15,8 +15,9 @@ html,body{height:100%;margin:0;background:var(--bg);color:var(--text);
 button,input{font:inherit;color:inherit}
 button{cursor:pointer}
 svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
-#app{display:flex;flex-direction:column;height:100dvh;
-  padding:env(safe-area-inset-top,0) env(safe-area-inset-right,0) env(safe-area-inset-bottom,0) env(safe-area-inset-left,0)}
+#app{display:flex;flex-direction:column;height:100vh;height:100dvh;
+  padding:env(safe-area-inset-top,0) env(safe-area-inset-right,0) env(safe-area-inset-bottom,0) env(safe-area-inset-left,0);
+  overscroll-behavior:none}
 
 /* ---------- buttons ---------- */
 .ibtn{display:grid;place-items:center;width:34px;height:34px;flex:none;border:0;border-radius:10px;background:transparent;color:var(--muted);transition:background .15s,color .15s}
@@ -76,6 +77,10 @@ svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .newtab>*{flex:none}
 .newtab.hidden{display:none}
 .status-chip{position:absolute;top:14px;left:14px;display:flex;align-items:center;gap:8px;padding:5px 12px;border:1px solid var(--line);border-radius:999px;background:var(--chrome);font-size:13px}
+.online-chip{position:absolute;top:14px;right:14px;display:flex;align-items:center;gap:6px;padding:5px 12px;border:1px solid var(--line);border-radius:999px;background:var(--chrome);font-size:13px;color:var(--muted)}
+.online-chip:not([hidden]){display:flex}
+.online-pill{font-variant-numeric:tabular-nums}
+.online-pill:not([hidden]){display:flex}
 .hero{margin-top:clamp(12px,6vh,56px);text-align:center}
 .logo{margin:0;font-size:clamp(52px,11vw,92px);line-height:1;letter-spacing:.14em;padding-left:.14em;font-weight:800;color:var(--brand);
   text-shadow:0 0 30px rgba(182,255,60,.5);animation:rise .6s ease both}
@@ -293,6 +298,7 @@ svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .newtab:before{content:"";position:absolute;inset:-20%;z-index:-1;pointer-events:none;background:repeating-linear-gradient(164deg,transparent 0 78px,rgba(0,0,0,.18) 95px,transparent 120px 190px);filter:blur(13px);opacity:.85}
 .newtab:after{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(ellipse at 50% 50%,transparent 20%,rgba(0,0,0,.24) 100%)}
 .status-chip{top:10px;left:auto;right:12px;background:rgba(0,0,0,.42);border-color:rgba(224,255,237,.13);font-size:10px;padding:4px 9px;color:#d9eee1}
+.online-chip{top:10px;left:12px;right:auto;background:rgba(0,0,0,.42);border-color:rgba(224,255,237,.13);font-size:10px;padding:4px 9px;color:#c3d9cb}
 .hero{margin-top:clamp(90px,27vh,190px);width:100%;text-align:center}
 .logo{font-size:clamp(48px,7vw,68px);letter-spacing:-.075em;padding:0;color:#f4fff8;text-shadow:0 2px 20px rgba(205,255,224,.16);font-weight:850}
 .omnibox.big{max-width: min(520px,78vw);height:48px;border-radius:15px;background:rgba(0,0,0,.48);border:1px solid rgba(225,255,237,.13);padding:0 17px;font-size:13px;box-shadow:0 12px 40px rgba(0,0,0,.14)}
@@ -417,6 +423,7 @@ svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .omnibox.big input::placeholder{color:#6f7f77}
 .omnibox.big:focus-within{border-color:rgba(168,245,208,.4)}
 .status-chip{top:14px;right:16px;padding:6px 12px;border-radius:9px;background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.1);font-size:11px;color:#e3eee8;backdrop-filter:blur(8px)}
+.online-chip{top:14px;left:16px;right:auto;padding:6px 12px;border-radius:9px;background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.1);font-size:11px;color:#c3d9cb;backdrop-filter:blur(8px)}
 .games-btn{display:none} /* Games is in the sidebar */
 .favs{margin-top:4px}
 .fav-tile{background:rgba(0,0,0,.35);border-color:rgba(255,255,255,.09)}
@@ -429,3 +436,70 @@ svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 
 /* HALO Cinema: the Netflix-style UI lives in /cinema.html, shown full-bleed here */
 .movies{padding:0;overflow:hidden}.movies iframe{display:block;width:100%;height:100%;border:0;background:#141414}
+
+/* ========== Mobile reliability / Safari & Chrome fixes (desktop untouched) ========== */
+@media (max-width:700px){
+  /* Dynamic toolbar: use small viewport units so the iframe never sits under the
+     collapsed/expanded browser chrome. Fallback to 100% of the flex parent. */
+  #viewport{flex:1 1 auto;min-height:0;height:auto}
+  #frames,#frames iframe{height:100%;max-height:100%}
+  /* Address bar + tab strip: tighter, scrollable tabs, larger hit targets */
+  .strip{padding:6px 4px 0;gap:2px}
+  .tabs{gap:1px;-webkit-overflow-scrolling:touch}
+  .tab{min-width:88px;flex-basis:120px;padding:8px 6px 8px 10px;font-size:12px}
+  .tab .x{width:24px;height:24px} /* easier close on touch */
+  .toolbar{padding:6px 4px;gap:2px;flex-wrap:nowrap}
+  .omnibox{min-width:0;flex:1 1 auto}
+  .omnibox input{font-size:16px} /* prevents iOS zoom-on-focus */
+  /* Panels and toasts stay inside the visual viewport */
+  .panel{max-height:min(70dvh,70vh);overflow:auto;-webkit-overflow-scrolling:touch}
+  .toast{bottom:max(16px,env(safe-area-inset-bottom,0px))}
+}
+/* Coarse pointer (phones/tablets): always show tab close and fav-delete without hover */
+@media (hover:none) and (pointer:coarse){
+  .tab .x{opacity:.85}
+  .fav-del{display:grid}
+}
+
+/* ========== wallpapers ========== */
+#wall{position:absolute;inset:0;z-index:0;overflow:hidden;display:none;background:#000;pointer-events:none}
+html[data-wall] #wall.on{display:block}
+.wall-img,.wall-video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scale(var(--wall-scale,1.02));filter:blur(var(--wall-blur,0px))}
+.wall-img{background:var(--wall-img,none) center/cover no-repeat}
+.wall-video{opacity:0;transition:opacity .6s}
+.wall-video.live{opacity:1}
+.wall-dim{position:absolute;inset:0;background:rgba(0,0,0,var(--wall-dim,.25))}
+html[data-wall] #viewport{background:#000}
+html[data-wall] .newtab{background:transparent}
+html[data-wall] .newtab:before,html[data-wall] .newtab:after{display:none}
+html[data-wall] .logo{filter:drop-shadow(0 4px 24px rgba(0,0,0,.45))}
+.wall-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:6px 0 10px}
+.wall-tile{position:relative;aspect-ratio:16/10;border:2px solid var(--line);border-radius:10px;background:var(--surface) center/cover no-repeat;overflow:hidden;padding:0;color:#fff}
+.wall-tile span{position:absolute;inset:auto 0 0 0;padding:14px 5px 4px;font-size:10px;line-height:1.15;text-align:left;background:linear-gradient(transparent,rgba(0,0,0,.75))}
+.wall-tile[aria-pressed="true"]{border-color:var(--accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 35%,transparent)}
+.wall-tile.none,.wall-tile.custom{display:grid;place-items:center}
+.wall-tile.none span,.wall-tile.custom span{position:static;background:none;padding:0;text-align:center;font-size:11px;color:var(--muted)}
+.wall-slider{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:12px;margin-top:4px}
+.wall-slider input{flex:1;accent-color:var(--accent)}
+
+/* ========== "Connecting..." screen shown while a site or search loads ========== */
+#frame-loading{position:absolute;inset:0;z-index:2;display:grid;place-items:center;align-content:center;gap:10px;text-align:center;overflow:hidden;
+  background:radial-gradient(circle at 50% 44%,#0b1f17 0%,#050c09 72%,#020504 100%);pointer-events:none;opacity:0;visibility:hidden;transition:opacity .16s,visibility 0s .16s}
+#frame-loading.on{opacity:1;visibility:visible;transition:opacity .12s}
+.fl-stars{position:absolute;inset:-50%;opacity:.55;background:
+  radial-gradient(1.5px 1.5px at 20px 30px,#fff,transparent),radial-gradient(1px 1px at 90px 80px,#cfeedd,transparent),
+  radial-gradient(1.5px 1.5px at 150px 20px,#fff,transparent),radial-gradient(1px 1px at 60px 140px,#a8f5d0,transparent);
+  background-size:180px 180px;animation:fl-drift 28s linear infinite}
+@keyframes fl-drift{to{transform:translate3d(-180px,180px,0)}}
+#frame-loading b{position:relative;padding:0 .12em .06em 0;font-size:clamp(46px,14vw,72px);font-weight:800;letter-spacing:-.07em;text-transform:lowercase;line-height:1;
+  background:linear-gradient(180deg,#fff 25%,#a9d8bd 100%);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 0 22px rgba(168,245,208,.35));animation:fl-pulse 1.6s ease-in-out infinite}
+@keyframes fl-pulse{50%{filter:drop-shadow(0 0 34px rgba(168,245,208,.6))}}
+#frame-loading p{position:relative;margin:6px 0 0;font-size:17px;font-weight:600;color:#e8f5ee}
+.fl-dots u{text-decoration:none;animation:fl-dot 1.2s infinite;opacity:.2}
+.fl-dots u:nth-child(2){animation-delay:.2s}.fl-dots u:nth-child(3){animation-delay:.4s}
+@keyframes fl-dot{40%{opacity:1}}
+#frame-loading small{position:relative;max-width:80%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#8fa89b;font-size:13px;min-height:1.2em}
+#frame-loading i{position:relative;display:block;width:150px;height:3px;margin-top:8px;border-radius:3px;background:rgba(255,255,255,.1);overflow:hidden}
+#frame-loading i:after{content:"";position:absolute;inset:0;width:40%;background:var(--accent);border-radius:3px;animation:halo-load 1s ease-in-out infinite}
+@keyframes halo-load{from{transform:translateX(-100%)}to{transform:translateX(260%)}}
+html.calm .fl-stars,html.calm #frame-loading b,html.calm .fl-dots u{animation:none}
