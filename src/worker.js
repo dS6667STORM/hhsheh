@@ -186,6 +186,65 @@ function securityHeaders(res) {
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers: h, webSocket: res.webSocket });
 }
 
+// Approximate online counter via the Cache API (no KV/DO required).
+// Clients heartbeat every ~20s with a random id; entries older than ~50s are pruned.
+// Hard cap: max concurrent people (default 10_000). Existing sessions can still refresh;
+// new ids are rejected with 503 when the room is full.
+const PRESENCE_URL = "https://halo-internal/presence-v1";
+const PRESENCE_TTL = 50_000;
+const PRESENCE_MAX_DEFAULT = 10_000;
+
+async function handlePresence(request, env, ctx) {
+  const quiet = { "Cache-Control": "no-store", "Content-Type": "application/json" };
+  const ip = clientIp(request);
+  if (rateLimited("pres:" + ip, 90)) {
+    return new Response(JSON.stringify({ error: "Too many requests." }), { status: 429, headers: { ...quiet, "Retry-After": "60" } });
+  }
+  const maxOnline = Math.max(1, parseInt(env.PRESENCE_MAX || String(PRESENCE_MAX_DEFAULT), 10) || PRESENCE_MAX_DEFAULT);
+  const cache = caches.default;
+  const key = new Request(PRESENCE_URL);
+  const now = Date.now();
+  let map = {};
+  try {
+    const hit = await cache.match(key);
+    if (hit) map = await hit.json();
+  } catch {}
+  // Drop stale heartbeats
+  for (const id of Object.keys(map)) {
+    if (now - (map[id] || 0) > PRESENCE_TTL) delete map[id];
+  }
+  let full = false;
+  if (request.method === "POST") {
+    let id = "";
+    try {
+      const body = await request.json();
+      id = String(body?.id || "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40);
+    } catch {}
+    if (id.length < 8) {
+      return new Response(JSON.stringify({ error: "Bad id.", max: maxOnline }), { status: 400, headers: quiet });
+    }
+    const known = Object.prototype.hasOwnProperty.call(map, id);
+    const onlineNow = Object.keys(map).length;
+    if (!known && onlineNow >= maxOnline) {
+      full = true;
+      const out = new Response(JSON.stringify({ online: onlineNow, max: maxOnline, full: true, ts: now }), {
+        status: 503,
+        headers: { ...quiet, "Retry-After": "30" },
+      });
+      return out;
+    }
+    map[id] = now;
+  }
+  const online = Object.keys(map).length;
+  full = full || online >= maxOnline;
+  const out = new Response(JSON.stringify({ online, max: maxOnline, full, ts: now }), { headers: quiet });
+  // Always rewrite the cache entry so the next isolate sees the latest set.
+  ctx.waitUntil(cache.put(key, new Response(JSON.stringify(map), {
+    headers: { "Content-Type": "application/json", "Cache-Control": "max-age=60" },
+  })));
+  return out;
+}
+
 async function handleWisp(request, env) {
   if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
     return new Response("Expected websocket", { status: 426 });
@@ -194,11 +253,15 @@ async function handleWisp(request, env) {
   const origin = request.headers.get("Origin");
   let originHost = "";
   try { originHost = origin ? new URL(origin).host : ""; } catch {} // "Origin: null" etc. is not a valid URL
+  // Reject missing/null Origin and any host not on ALLOWED_HOSTS (plus the Worker itself).
+  // This blocks drive-by WebSocket clients embedding the public /wisp/ endpoint.
   if (!originHost || !allowedHost(env, originHost, url.host)) {
     return new Response("Forbidden origin", { status: 403 });
   }
   const ip = clientIp(request);
-  const limit = parseInt(env.WISP_RATE_PER_MINUTE || "120", 10);
+  // Default 90/min is enough for normal browsing + a few tabs; public proxy abuse
+  // (mass connect spam) hits this before the stream cap. Operators can raise via secret.
+  const limit = parseInt(env.WISP_RATE_PER_MINUTE || "90", 10);
   if (rateLimited(ip, limit)) return new Response("Too many requests", { status: 429, headers: { "Retry-After": "60" } });
   if (env.WISP_LIMITER) {
     const { success } = await env.WISP_LIMITER.limit({ key: ip });
@@ -215,8 +278,12 @@ async function handleWisp(request, env) {
   headers.delete("Cookie");
   if (env.WISP_SHARED_SECRET) headers.set("X-Halo-Secret", env.WISP_SHARED_SECRET);
   // Your Wisp backend is down, slow or refusing us: fall back to the built-in Wisp instead of failing the tab.
+  // 2 s is enough for a healthy origin; a dead one must not stall the first page.
   try {
-    const res = await Promise.race([fetch(target.toString(), { headers, method: "GET" }), new Promise((r) => setTimeout(() => r(null), 4000))]);
+    const res = await Promise.race([
+      fetch(target.toString(), { headers, method: "GET" }),
+      new Promise((r) => setTimeout(() => r(null), 2000)),
+    ]);
     if (res && res.status === 101 && res.webSocket) return res;
   } catch {}
   return acceptWisp(env, request);
@@ -226,6 +293,7 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (url.pathname.startsWith("/api/movies/")) return handleMoviesApi(request, env, ctx);
+    if (url.pathname === "/api/presence") return handlePresence(request, env, ctx);
     if (url.pathname === "/wisp" || url.pathname.startsWith("/wisp/")) {
       return handleWisp(request, env);
     }

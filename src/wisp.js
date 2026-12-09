@@ -5,7 +5,7 @@
 import { connect } from "cloudflare:sockets";
 
 const T = { CONNECT: 1, DATA: 2, CONTINUE: 3, CLOSE: 4 };
-const BUFFER = 512; // per-stream flow-control window, in packets (bigger = higher throughput for video/large files)
+const BUFFER = 3072; // per-stream flow-control window, in packets (max throughput for YouTube/media/games)
 const dec = new TextDecoder();
 
 function pkt(type, id, payload) {
@@ -42,7 +42,8 @@ export function acceptWisp(env, request) {
   server.accept();
 
   const ports = new Set((env.WISP_ALLOWED_PORTS || "80,443,8080,8443").split(",").map((p) => parseInt(p, 10)));
-  const maxStreams = parseInt(env.WISP_MAX_STREAMS || "400", 10);
+  // YouTube and modern sites open many parallel connections; keep headroom under load.
+  const maxStreams = parseInt(env.WISP_MAX_STREAMS || "1200", 10);
   const streams = new Map();
   const send = (u8) => { try { server.send(u8); } catch {} };
 
@@ -50,6 +51,7 @@ export function acceptWisp(env, request) {
     const s = streams.get(id);
     if (!s) return;
     streams.delete(id);
+    try { s.writer?.releaseLock?.(); } catch {}
     try { s.socket.close(); } catch {}
     if (notify) send(closePkt(id, reason));
   };
@@ -94,8 +96,8 @@ export function acceptWisp(env, request) {
         .then(() => s.writer.write(body))
         .then(() => {
           s.pending--;
-          // Refill the client's window in batches instead of after every packet (fewer messages).
-          if (++s.done >= BUFFER / 4 || s.pending === 0) { s.done = 0; send(contPkt(id, Math.max(0, BUFFER - s.pending))); }
+          // Refill aggressively so the client window stays full under burst media loads.
+          if (++s.done >= BUFFER / 16 || s.pending === 0) { s.done = 0; send(contPkt(id, Math.max(0, BUFFER - s.pending))); }
         })
         .catch(() => closeStream(id, 0x03));
     } else if (type === T.CLOSE) {
