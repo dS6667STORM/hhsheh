@@ -18,23 +18,33 @@
 /controller/*
   Cache-Control: public, max-age=3600, stale-while-revalidate=2592000
 
+/uv/*
+  Cache-Control: public, max-age=3600, stale-while-revalidate=2592000
+
+/baremux/*
+  Cache-Control: public, max-age=3600, stale-while-revalidate=2592000
+
 /libcurl/*
   Cache-Control: public, max-age=3600, stale-while-revalidate=2592000
 
 /wisp-servers.json
   Cache-Control: public, max-age=900, stale-while-revalidate=86400
 
-/wallpapers/*
-  Cache-Control: public, max-age=86400, stale-while-revalidate=2592000
+/js/*
+  Cache-Control: public, max-age=300, stale-while-revalidate=86400
+
+/css/*
+  Cache-Control: public, max-age=300, stale-while-revalidate=86400
 
 /games/*
   Cache-Control: public, max-age=1800, stale-while-revalidate=86400
 
-# Security headers that src/worker.js intends to send but that currently never reach asset responses
-# (same reason as above). Left OFF on purpose: Permissions-Policy would block camera, microphone and
-# location for every proxied site (video calls, maps). Uncomment to enable once you've decided.
-#
-# /*
-#   X-Content-Type-Options: nosniff
-#   Referrer-Policy: no-referrer
-#   Permissions-Policy: camera=(), microphone=(), geolocation=()
+# Security headers for every static response (the Worker never runs for assets, so they must live here).
+# nosniff stops the browser guessing a script/style type for a mislabelled file.
+# strict-origin-when-cross-origin keeps YouTube trailer embeds in Cinema working (a bare no-referrer breaks them)
+# while sending other sites only the origin, never the full path.
+# Permissions-Policy is left OFF on purpose: it would block camera, microphone and location for every
+# proxied site (video calls, maps).
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin

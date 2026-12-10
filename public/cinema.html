@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HALO Cinema</title>
+<style>
+:root{color-scheme:dark;--bg:#05070d;--panel:#0d1220;--line:#1c2540;--text:#eef2ff;--mute:#8d98b8;--acc:#3b82f6}
+*{box-sizing:border-box;margin:0}
+html,body{background:var(--bg);color:var(--text);font-family:Inter,system-ui,sans-serif}
+nav{position:sticky;top:0;z-index:5;display:flex;gap:14px;align-items:center;padding:12px clamp(14px,4vw,48px);background:linear-gradient(#05070dee,#05070dcc);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.logo{font-weight:900;letter-spacing:.14em;color:var(--acc)}
+nav button,.btn{background:#16203a;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px 14px;font:inherit;cursor:pointer}
+nav button.on,.btn.p{background:var(--acc);border-color:var(--acc);color:#fff}
+nav input{flex:1;max-width:340px;margin-left:auto;background:#0a0f1c;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px 12px;font:inherit}
+.hero{position:relative;min-height:46vh;display:flex;align-items:flex-end;padding:clamp(18px,4vw,48px);background-size:cover;background-position:center top}
+.hero::after{content:"";position:absolute;inset:0;background:linear-gradient(0deg,var(--bg),transparent 70%),linear-gradient(90deg,#05070dcc,transparent 60%)}
+.hero>div{position:relative;z-index:1;max-width:560px}
+.hero h1{font-size:clamp(26px,5vw,46px);margin-bottom:8px}.hero p{color:#c9d2ee;line-height:1.5;margin-bottom:14px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.hero .btn{margin-right:8px}
+.rail{padding:10px clamp(14px,4vw,48px)}.rail h2{font-size:17px;margin-bottom:8px}
+.row{display:flex;gap:10px;overflow-x:auto;padding-bottom:10px;scroll-snap-type:x proximity}
+.card{flex:0 0 auto;width:140px;scroll-snap-align:start;cursor:pointer;background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden;color:inherit;text-align:left;padding:0}
+.card:hover{border-color:var(--acc)}
+.card img{display:block;width:100%;aspect-ratio:2/3;object-fit:cover;background:#101830}
+.card span{display:block;padding:6px 8px;font-size:12px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.err{padding:12px;color:var(--mute)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:12px;padding:14px clamp(14px,4vw,48px)}.grid .card{width:auto}
+#modal{position:fixed;inset:0;z-index:10;background:#000b;display:none;align-items:center;justify-content:center;padding:14px}
+#modal.on{display:flex}
+.sheet{width:min(920px,100%);max-height:94vh;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:14px}
+.sheet .top{display:flex;gap:16px;padding:18px;flex-wrap:wrap}
+.sheet .top img{width:150px;border-radius:8px;aspect-ratio:2/3;object-fit:cover;background:#101830}
+.sheet .info{flex:1;min-width:220px}.sheet h2{margin-bottom:6px}.sheet .meta{color:var(--mute);font-size:13px;margin-bottom:10px}.sheet p{line-height:1.55;color:#c9d2ee;margin-bottom:14px}
+.player{padding:0 18px 18px}.player iframe{width:100%;aspect-ratio:16/9;border:0;border-radius:10px;background:#000}
+.note{padding:0 18px 14px;color:var(--mute);font-size:13px}
+.toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#16203a;border:1px solid var(--line);border-radius:8px;padding:9px 14px;z-index:20;display:none}
+</style>
+</head>
+<body>
+<nav><span class="logo">HALO CINEMA</span>
+<button data-tab="home" class="on">Home</button><button data-tab="movie">Movies</button><button data-tab="tv">TV</button><button data-tab="list">My List</button>
+<input id="q" type="search" placeholder="Search movies and TV" aria-label="Search"></nav>
+<main id="main"></main>
+<div id="modal" role="dialog" aria-modal="true"></div>
+<div class="toast" id="toast"></div>
+<script>
+const $=s=>document.querySelector(s);
+const E=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+const AP=new Map();           // in-flight + finished API calls, so repeated rows share one request
+let DIRECT=true, tab='home';  // posters come straight from the TMDB CDN; DIRECT=false after one failure
+const IMG='https://image.tmdb.org/t/p/';
+const px=(p,s)=>`/api/movies/poster?path=${encodeURIComponent(p)}&size=${s}`;
+const poster=(p,s='w342')=>p?(DIRECT?IMG+s+p:px(p,s)):'';
+let LIST=[];try{LIST=JSON.parse(localStorage.getItem('halo-cinema-list')||'[]')}catch{}
+const saveList=()=>{try{localStorage.setItem('halo-cinema-list',JSON.stringify(LIST))}catch{}};
+function toast(m){const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>t.style.display='none',3200)}
+
+async function getJSON(url,tries=3){
+  if(AP.has(url))return AP.get(url);
+  const run=(async()=>{
+    let last;
+    for(let i=0;i<tries;i++){
+      try{
+        const r=await fetch(url);
+        if(r.ok)return await r.json();
+        let msg='';try{msg=(await r.json()).error||''}catch{}
+        last=new Error(msg||'HTTP '+r.status);
+        if(r.status<500&&r.status!==429)break;
+      }catch(e){last=e}
+      await new Promise(r=>setTimeout(r,400*(i+1)));
+    }
+    throw last;
+  })();
+  AP.set(url,run);
+  run.catch(()=>AP.delete(url));   // failures are never cached, so Retry really retries
+  return run;
+}
+const tmdb=(path,params={})=>getJSON('/api/movies/tmdb?'+new URLSearchParams({path,...params}));
+
+function img(p,alt,s){
+  const i=new Image();i.alt=alt||'';i.loading='lazy';i.src=poster(p,s)||'data:image/gif;base64,R0lGODlhAQABAAAAACw=';
+  i.onerror=()=>{if(DIRECT){DIRECT=false}if(p&&!i.dataset.f){i.dataset.f=1;i.src=px(p,s||'w342')}};
+  return i;
+}
+function card(x){
+  const b=E('button','card');b.title=x.title||x.name||'';
+  b.append(img(x.poster_path,x.title||x.name),E('span','',x.title||x.name||'Untitled'));
+  b.onclick=()=>openModal(x);return b;
+}
+function rail(title,loader){
+  const s=E('section','rail');s.append(E('h2','',title));
+  const row=E('div','row');s.append(row);
+  const load=async()=>{
+    row.textContent='';row.append(E('div','err','Loading…'));
+    try{
+      const d=await loader();row.textContent='';
+      const items=(d.results||[]).filter(x=>x.poster_path);
+      if(!items.length)row.append(E('div','err','Nothing here yet.'));
+      for(const x of items)row.append(card(x));
+    }catch(e){
+      row.textContent='';row.append(E('div','err',String(e.message||e)+' '));
+      const b=E('button','btn','Retry');b.onclick=load;row.append(b);
+    }
+  };
+  load();return s;
+}
+async function renderHero(main,type='movie'){
+  const hero=E('div','hero');main.append(hero);
+  try{
+    const d=await tmdb(`/trending/${type==='tv'?'tv':'movie'}/week`);
+    const x=(d.results||[]).find(r=>r.poster_path);if(!x)return;
+    if(x.backdrop_path)hero.style.backgroundImage=`url(${IMG}w1280${x.backdrop_path})`;
+    else hero.style.backgroundImage=`url(${poster(x.poster_path,'w780')})`;
+    const box=E('div');box.append(E('h1','',x.title||x.name),E('p','',x.overview||''));
+    const pb=E('button','btn p','▶ Play'),ib=E('button','btn','More info');
+    pb.onclick=()=>openModal(x,true);ib.onclick=()=>openModal(x);box.append(pb,ib);hero.append(box);
+  }catch(e){hero.style.minHeight='12vh';const b=E('button','btn','Retry');hero.append(E('div','err','Cinema is unavailable: '+(e.message||e)+' '),b);b.onclick=()=>show()}
+}
+function show(){
+  const main=$('#main');main.textContent='';
+  const q=$('#q').value.trim();
+  if(q.length>=2)return search(main,q);
+  if(tab==='list'){
+    if(!LIST.length){main.append(E('div','err','Your list is empty. Open a title and choose My List.'));return}
+    const g=E('div','grid');for(const x of LIST)g.append(card(x));main.append(g);return;
+  }
+  if(tab==='home'){
+    renderHero(main);
+    main.append(rail('Trending this week',()=>tmdb('/trending/all/week')),rail('Popular movies',()=>tmdb('/movie/popular')),rail('Popular TV',()=>tmdb('/tv/popular')),rail('Top rated movies',()=>tmdb('/movie/top_rated')));
+  }else if(tab==='movie'){
+    renderHero(main,'movie');
+    main.append(rail('Now playing',()=>tmdb('/movie/now_playing')),rail('Popular',()=>tmdb('/movie/popular')),rail('Top rated',()=>tmdb('/movie/top_rated')),rail('Upcoming',()=>tmdb('/movie/upcoming')));
+  }else{
+    renderHero(main,'tv');
+    main.append(rail('On the air',()=>tmdb('/tv/on_the_air')),rail('Popular',()=>tmdb('/tv/popular')),rail('Top rated',()=>tmdb('/tv/top_rated')),rail('Airing today',()=>tmdb('/tv/airing_today')));
+  }
+}
+async function search(main,q){
+  const h=E('div','rail');h.append(E('h2','','Results for “'+q+'”'));main.append(h);
+  const g=E('div','grid');main.append(g);
+  try{
+    const d=await tmdb('/search/multi',{query:q});
+    const items=(d.results||[]).filter(x=>x.poster_path&&(x.media_type==='movie'||x.media_type==='tv'));
+    if(!items.length)g.append(E('div','err','No matches.'));
+    for(const x of items)g.append(card(x));
+  }catch(e){const b=E('button','btn','Retry');b.onclick=()=>search(main,q);g.append(E('div','err',String(e.message||e)),b)}
+}
+
+const mType=x=>x.media_type||(x.first_air_date!==undefined||x.name&&!x.title?'tv':'movie');
+async function openModal(x,autoplay){
+  const m=$('#modal');m.textContent='';m.classList.add('on');
+  const sh=E('div','sheet');m.append(sh);
+  const top=E('div','top');const info=E('div','info');
+  const t=x.title||x.name||'Untitled',yr=String(x.release_date||x.first_air_date||'').slice(0,4);
+  info.append(E('h2','',t),E('div','meta',[yr,mType(x)==='tv'?'TV series':'Movie'].filter(Boolean).join(' · ')),E('p','',x.overview||'No description available.'));
+  const pb=E('button','btn p','▶ Play'),lb=E('button','btn'),cb=E('button','btn','Close');
+  const mark=()=>lb.textContent=LIST.some(i=>i.id===x.id)?'✓ My List':'+ My List';mark();
+  lb.onclick=()=>{const i=LIST.findIndex(v=>v.id===x.id);if(i>=0)LIST.splice(i,1);else LIST.unshift({id:x.id,media_type:mType(x),title:x.title,name:x.name,poster_path:x.poster_path,overview:x.overview,release_date:x.release_date,first_air_date:x.first_air_date});saveList();mark();if(tab==='list')show()};
+  cb.onclick=close;pb.onclick=()=>play(x,sh);
+  info.append(pb,lb,cb);top.append(img(x.poster_path,t,'w342'),info);sh.append(top);
+  m.onclick=e=>{if(e.target===m)close()};
+  if(autoplay)play(x,sh);
+}
+function close(){const m=$('#modal');m.classList.remove('on');m.textContent=''}
+document.addEventListener('keydown',e=>{if(e.key==='Escape')close()});
+
+// Free full films come from the Internet Archive; everything else shows the official trailer.
+async function play(x,sh){
+  sh.querySelector('.player')?.remove();sh.querySelector('.note')?.remove();
+  const box=E('div','player');sh.append(box);
+  const note=E('div','note','Looking for a playable copy…');sh.append(note);
+  const t=x.title||x.name||'';
+  try{
+    if(mType(x)==='movie'){
+      const a=await getJSON('/api/movies/archive?title='+encodeURIComponent(t));
+      const hit=(a.results||[])[0];
+      if(hit){
+        const f=E('iframe');f.src='https://archive.org/embed/'+encodeURIComponent(hit.id);
+        f.allow='autoplay; fullscreen; encrypted-media; picture-in-picture';f.allowFullscreen=true;box.append(f);
+        note.textContent='Public-domain copy from the Internet Archive: '+hit.title+(hit.year?' ('+hit.year+')':'')+'.';return;
+      }
+    }
+    const d=await tmdb(`/${mType(x)}/${x.id}`,{append_to_response:'videos'});
+    const v=(d.videos?.results||[]).find(v=>v.site==='YouTube'&&v.type==='Trailer')||(d.videos?.results||[]).find(v=>v.site==='YouTube');
+    if(v&&/^[\w-]{6,20}$/.test(v.key)){
+      const f=E('iframe');f.src='https://www.youtube-nocookie.com/embed/'+v.key;
+      f.allow='autoplay; fullscreen; encrypted-media; picture-in-picture';f.allowFullscreen=true;box.append(f);
+      note.textContent='No free full copy found, so this is the trailer.';
+    }else note.textContent='No free copy or trailer found for this title.';
+  }catch(e){
+    box.remove();note.textContent='Could not load playback: '+(e.message||e)+' ';
+    const b=E('button','btn','Retry');b.onclick=()=>play(x,sh);note.append(b);
+  }
+}
+
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('nav button').forEach(n=>n.classList.toggle('on',n===b));
+  tab=b.dataset.tab;$('#q').value='';show();
+});
+let qt;$('#q').addEventListener('input',()=>{clearTimeout(qt);qt=setTimeout(show,300)});
+show();
+</script>
+</body>
+</html>

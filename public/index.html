@@ -3,26 +3,24 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#161617">
+  <meta name="theme-color" content="#070b15">
   <title>HALO Browser</title>
   <link rel="stylesheet" href="/css/halo.css">
-  <script>/* wallpaper before first paint (no flash) */try{var w=JSON.parse(localStorage.getItem("halo:wall"));if(w&&w.id&&w.id!=="none"){var d=document.documentElement,q=d.style;d.dataset.wall=w.id;q.setProperty("--wall-img",w.img||"none");q.setProperty("--wall-dim",w.dim==null?.25:w.dim);q.setProperty("--wall-blur",(w.blur||0)+"px");q.setProperty("--wall-scale",1.02+(w.blur||0)*.006);if(w.img&&w.img.indexOf("url(")===0){var l=document.createElement("link");l.rel="preload";l.as="image";l.href=w.img.slice(4,-1);document.head.appendChild(l)}}}catch(e){}</script>
-  <!-- Start fetching the heavy proxy files immediately, in parallel with the page -->
-  <link rel="preload" href="/scramjet/scramjet.wasm" as="fetch" type="application/wasm" crossorigin>
-  <link rel="preload" href="/controller/controller.api.js" as="script">
-  <link rel="preload" href="/libcurl/index.js" as="script">
+  <script>
+    // Only fetch the files of the engine chosen in Settings (Scramjet's wasm + libcurl are ~3 MB that Ultraviolet never uses).
+    window.__haloUv = false;
+    try { window.__haloUv = JSON.parse(localStorage.getItem("halo:settings") || "{}").proxy === "ultraviolet"; } catch (e) {}
+    if (window.__haloUv) {
+      document.write('<link rel="preload" href="/uv/uv.bundle.js" as="script"><link rel="preload" href="/baremux/index.js" as="script">');
+    } else {
+      document.write('<link rel="preload" href="/scramjet/scramjet.wasm" as="fetch" type="application/wasm" crossorigin><link rel="preload" href="/controller/controller.api.js" as="script"><link rel="preload" href="/libcurl/index.js" as="script">');
+    }
+  </script>
   <link rel="preload" href="/wisp-servers.json" as="fetch" crossorigin>
   <link rel="modulepreload" href="/js/app.js">
-  <link rel="modulepreload" href="/js/boot.js">
-  <link rel="dns-prefetch" href="https://www.google.com">
-  <link rel="modulepreload" href="/js/games-ui.js">
-  <link rel="modulepreload" href="/js/games-core.js">
-  <link rel="prefetch" href="/js/extras.js" as="script">
-  <!-- Games catalogue is loaded only when the Games section is opened. -->
   <link rel="preconnect" href="https://icons.duckduckgo.com">
 </head>
 <body>
-  <!-- icon set (24x24, stroke) -->
   <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">
     <defs>
       <symbol id="i-back" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></symbol>
@@ -55,28 +53,26 @@
     <div class="movies-loading" id="movies-loading" aria-hidden="true"><div class="loading-halo">HALO</div><div class="loading-track"><i></i></div><span>PREPARING YOUR CINEMA</span></div>
     <aside id="sidebar" aria-label="HALO navigation">
       <div class="side-tabs" id="side-tabs" aria-label="Open tabs"></div>
-      <button class="side-newtab" id="side-newtab"><svg><use href="#i-plus"/></svg><span>New tab</span></button>
+      <button class="side-newtab" id="side-newtab" aria-label="New tab"><svg><use href="#i-plus"/></svg><span>New tab</span></button>
       <nav class="side-nav" aria-label="Main navigation">
-        <button class="side-link active" id="side-home"><svg><use href="#i-home"/></svg><span>Home</span></button>
-        <button class="side-link" id="side-ai"><svg><use href="#i-spark"/></svg><span>AI</span></button>
-        <button class="side-link" id="side-movies"><svg><use href="#i-film"/></svg><span>Movies</span></button>
-        <button class="side-link" id="side-games"><svg><use href="#i-gamepad"/></svg><span>Games</span></button>
-        <button class="side-link" id="side-bookmarks"><svg><use href="#i-link"/></svg><span>Links</span></button>
-        <button class="side-link" id="side-history"><svg><use href="#i-clock"/></svg><span>History</span></button>
+        <button class="side-link active" id="side-home" aria-label="Home"><svg><use href="#i-home"/></svg><span>Home</span></button>
+        <button class="side-link" id="side-ai" aria-label="AI"><svg><use href="#i-spark"/></svg><span>AI</span></button>
+        <button class="side-link" id="side-movies" aria-label="Cinema"><svg><use href="#i-film"/></svg><span>Cinema</span></button>
+        <button class="side-link" id="side-games" aria-label="Games"><svg><use href="#i-gamepad"/></svg><span>Games</span></button>
+        <button class="side-link" id="side-bookmarks" aria-label="Links"><svg><use href="#i-link"/></svg><span>Links</span></button>
+        <button class="side-link" id="side-history" aria-label="History"><svg><use href="#i-clock"/></svg><span>History</span></button>
         <div class="side-divider"></div>
-        <button class="side-link" id="side-settings"><svg><use href="#i-sliders"/></svg><span>Settings</span></button>
-        <button class="side-link" id="side-privacy"><svg><use href="#i-shield"/></svg><span>Privacy &amp; Terms</span></button>
+        <button class="side-link" id="side-settings" aria-label="Settings"><svg><use href="#i-sliders"/></svg><span>Settings</span></button>
+        <button class="side-link" id="side-privacy" aria-label="Privacy &amp; Terms"><svg><use href="#i-shield"/></svg><span>Privacy &amp; Terms</span></button>
         <button class="side-link" id="side-collapse" aria-label="Collapse sidebar"><svg><use href="#i-collapse"/></svg><span>Collapse</span></button>
       </nav>
     </aside>
     <div id="workspace">
-    <!-- tab strip -->
     <header class="strip">
       <div class="tabs" id="tabs" role="tablist"></div>
       <button class="ibtn" id="new-tab" title="New tab (Ctrl+T)" aria-label="New tab"><svg><use href="#i-plus"/></svg></button>
     </header>
 
-    <!-- toolbar -->
     <div class="toolbar">
       <button class="ibtn" id="back" title="Back" aria-label="Back"><svg><use href="#i-back"/></svg></button>
       <button class="ibtn" id="forward" title="Forward" aria-label="Forward"><svg><use href="#i-forward"/></svg></button>
@@ -102,26 +98,85 @@
     </div>
 
     <main id="viewport">
-      <div id="wall" aria-hidden="true"><div class="wall-img"></div><div class="wall-dim"></div></div>
-      <div id="frame-loading" role="status" aria-live="polite"><div class="fl-stars"></div><b>halo</b><p id="fl-text">Connecting<span class="fl-dots"><u>.</u><u>.</u><u>.</u></span></p><small id="fl-sub"></small><i></i></div>
       <section id="newtab" class="newtab">
-        <div class="status-chip" id="status-chip"><i class="dot"></i><span id="status-chip-text">Starting engine</span></div>
-        <div class="online-chip" id="online-chip" hidden><span id="online-chip-text">— online</span></div>
+        <!-- Floating top chrome (Lumen-style) -->
+        <nav class="top-float" aria-label="HALO tools">
+          <div class="top-float-left">
+            <button type="button" class="home-pill active" id="float-home" title="Home">
+              <svg><use href="#i-home"/></svg><span>Home</span>
+            </button>
+            <div class="top-float-icons">
+              <button type="button" class="ibtn" id="float-search" title="Focus search" aria-label="Search"><svg><use href="#i-search"/></svg></button>
+              <button type="button" class="ibtn" id="float-ai" title="HALO AI" aria-label="HALO AI"><svg><use href="#i-spark"/></svg></button>
+              <button type="button" class="ibtn" id="float-games" title="Games" aria-label="Games"><svg><use href="#i-gamepad"/></svg></button>
+              <button type="button" class="ibtn" id="float-cinema" title="Cinema" aria-label="Cinema"><svg><use href="#i-film"/></svg></button>
+              <button type="button" class="ibtn" id="float-bookmarks" title="Bookmarks" aria-label="Bookmarks"><svg><use href="#i-bookmark"/></svg></button>
+              <button type="button" class="ibtn" id="float-history" title="History" aria-label="History"><svg><use href="#i-clock"/></svg></button>
+              <button type="button" class="ibtn" id="float-settings" title="Settings" aria-label="Settings"><svg><use href="#i-sliders"/></svg></button>
+            </div>
+          </div>
+          <div class="top-float-right">
+            <span class="hello" id="hello-text">Hello</span>
+            <button type="button" class="avatar" id="float-user" title="Account" aria-label="Account"><svg><use href="#i-globe"/></svg></button>
+          </div>
+        </nav>
 
+        <!-- Hero -->
         <div class="hero">
           <h1 class="logo" id="logo">HALO</h1>
-          
+          <div class="logo-underline" aria-hidden="true"></div>
+          <div class="online-chip" id="online-chip" hidden>
+            <span class="online-dot"></span>
+            <span id="online-chip-text">Users online: —</span>
+          </div>
         </div>
 
-        <form id="home-form" class="omnibox big" autocomplete="off">
+        <!-- Main search -->
+        <form id="home-form" class="launch-bar" autocomplete="off">
           <svg class="lead"><use href="#i-search"/></svg>
-          <input id="home-input" type="text" spellcheck="false" placeholder="Surf the web.." aria-label="Search">
+          <input id="home-input" type="text" spellcheck="false" placeholder="Search or enter URL…" aria-label="Search or enter URL">
+          <button type="submit" class="launch-btn" id="launch-btn">Launch</button>
         </form>
+
+        <!-- Action pills -->
+        <div class="action-pills" aria-label="Quick actions">
+          <button type="button" class="action-pill" id="home-aboutblank" title="Open current page in about:blank">
+            <svg><use href="#i-expand"/></svg><span>Open in About:Blank</span>
+          </button>
+          <button type="button" class="action-pill" id="home-wallpapers" title="Wallpapers & Live OS">
+            <svg><use href="#i-pencil"/></svg><span>Wallpapers &amp; Live OS</span>
+          </button>
+          <button type="button" class="action-pill" id="home-upload" title="Upload a custom wallpaper">
+            <svg><use href="#i-plus"/></svg><span>Upload Picture</span>
+          </button>
+          <button type="button" class="action-pill" id="home-lowdetail" title="Toggle low detail mode">
+            <svg><use href="#i-sliders"/></svg><span id="lowdetail-label">Low Detail Mode: Off</span>
+          </button>
+        </div>
+
+        <!-- Quick tiles -->
+        <div class="home-shortcuts" aria-label="Quick access">
+          <button type="button" class="home-shortcut" id="home-ai">
+            <svg><use href="#i-spark"/></svg>
+            <span><b>HALO AI</b><small>50+ free models · no key needed</small></span>
+          </button>
+          <button type="button" class="home-shortcut" id="home-library">
+            <svg><use href="#i-gamepad"/></svg>
+            <span><b>Game library</b><small>Find your next game</small></span>
+          </button>
+          <button type="button" class="home-shortcut" id="home-links">
+            <svg><use href="#i-bookmark"/></svg>
+            <span><b>Saved links</b><small>Open your bookmarks</small></span>
+          </button>
+          <button type="button" class="home-shortcut" id="home-cinema">
+            <svg><use href="#i-film"/></svg>
+            <span><b>Cinema</b><small>Movies &amp; trailers</small></span>
+          </button>
+        </div>
 
         <div class="favs" id="favs" aria-label="Favorites"></div>
 
-        <button class="btn ghost games-btn" id="home-games"><svg><use href="#i-gamepad"/></svg><span>Game library</span></button>
-
+        <!-- Connection / engine report (collapsed) -->
         <section class="report" id="report">
           <button class="report-head" id="report-toggle" aria-expanded="false" aria-controls="report-body">
             <svg class="shield"><use href="#i-shield"/></svg>
@@ -141,10 +196,17 @@
           </div>
         </section>
 
+        <!-- Engine badge (bottom left) -->
+        <div class="engine-badge" id="status-chip" title="Proxy engine">
+          <span class="engine-label">ENGINE</span>
+          <i class="dot"></i>
+          <span id="status-chip-text">Starting</span>
+        </div>
+
         <button class="customize" id="customize"><svg><use href="#i-pencil"/></svg><span>Customize</span></button>
       </section>
       <section id="movies" class="movies hidden" aria-label="HALO Cinema"><iframe id="cinema-frame" title="HALO Cinema" allow="autoplay *; encrypted-media *; fullscreen *; picture-in-picture *; clipboard-write *"></iframe></section>
-      <section id="ai" class="ai-view hidden" aria-label="HALO AI"><iframe id="ai-frame" title="HALO AI" allow="microphone *; clipboard-write *; fullscreen *; autoplay *; encrypted-media *"></iframe></section>
+      <section id="ai" class="ai-view hidden" aria-label="HALO AI"><iframe id="ai-frame" title="HALO AI" allow="microphone *; display-capture *; clipboard-write *; fullscreen *; autoplay *; encrypted-media *"></iframe></section>
       <section id="games" class="games hidden" aria-label="Game library">
         <div class="games-hero">
           <div class="games-kicker"><span class="games-kicker-dot"></span> HALO ARCADE</div>
@@ -196,13 +258,28 @@
       </form>
     </dialog>
 
+    <dialog id="welcome-dialog" class="dialog welcome-dialog" aria-labelledby="welcome-title">
+      <h2 id="welcome-title">Thank you for using HaloOS!</h2>
+      <p>Thank you to our developers: Halo &amp; Lunar/Logan/Qd5l</p>
+      <section aria-labelledby="updates-title">
+        <h3 id="updates-title">Recent updates</h3>
+        <ul>
+          <li>Wisp server selection uses measured connection latency.</li>
+          <li>Connection recovery and mobile network-change handling have been improved.</li>
+          <li>HALO AI has a refreshed dark theme and faster provider fallback.</li>
+        </ul>
+      </section>
+      <form method="dialog" class="dialog-actions">
+        <button class="btn" autofocus>Continue to HALO</button>
+      </form>
+    </dialog>
+
     <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
   </div>
 
-  <!-- Scramjet browser bundles (globals: $scramjet, $scramjetController, LibcurlTransport) -->
-  <script defer src="/scramjet/scramjet.js"></script>
-  <script defer src="/controller/controller.api.js"></script>
-  <script defer src="/libcurl/index.js"></script>
+  <script>
+    if (!window.__haloUv) document.write('<script defer src="/scramjet/scramjet.js"><\/script><script defer src="/controller/controller.api.js"><\/script><script defer src="/libcurl/index.js"><\/script>');
+  </script>
   <script defer src="/js/wisp-picker.js"></script>
   <script type="module" src="/js/app.js"></script>
 </body>
