@@ -102,3 +102,30 @@ for (const { pkg, out, files } of TARGETS) {
 
   console.log(`Copied ${pkg} -> ${out} (${files.join(", ")})`);
 }
+
+// Ultraviolet (optional second engine, chosen in Settings). Missing packages only produce a warning, so a
+// Scramjet-only install still builds. /uv-config.js and /uv-sw.js live in public/ and are not touched here.
+const OPTIONAL = [
+  { pkg: "@titaniumnetwork-dev/ultraviolet", out: "public/uv", files: ["uv.bundle.js", "uv.sw.js", "uv.handler.js", "uv.client.js"] },
+  { pkg: "@mercuryworkshop/bare-mux", out: "public/baremux", files: ["index.js", "worker.js"] },
+];
+for (const { pkg, out, files } of OPTIONAL) {
+  try {
+    const pkgDir = findPackageDir(pkg);
+    const distDir = path.join(pkgDir, "dist");
+    const outDir = path.resolve(repoRoot, out);
+    fs.rmSync(outDir, { recursive: true, force: true });
+    fs.mkdirSync(outDir, { recursive: true });
+    if (fs.existsSync(distDir)) fs.cpSync(distDir, outDir, { recursive: true });
+    for (const file of files) {
+      const target = path.join(outDir, file);
+      if (fs.existsSync(target)) continue;
+      const found = searchFile(pkgDir, file);
+      if (!found) throw new Error(`could not find "${file}"`);
+      fs.copyFileSync(found, target);
+    }
+    console.log(`Copied ${pkg} -> ${out} (${files.join(", ")})`);
+  } catch (err) {
+    console.warn(`warning: ${pkg} not copied (${err.message}). The Ultraviolet engine will not work until it is installed.`);
+  }
+}

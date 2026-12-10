@@ -1,6 +1,8 @@
 // scripts/build-games.mjs
 // Turns data/all_games.csv (one entry per game) and data/all_games_full.csv (every mirror of every game)
-// into public/games/games.json, a compact catalogue the Games page loads.
+// into data/games.json (the full catalogue, not deployed) and splits it into what the Games page loads:
+// public/games/index.json (names/sources/genres for search) + public/games/shards/<k>.json (links, art).
+// Without the CSVs it re-splits the existing data/games.json.
 //
 //   npm run games
 //
@@ -16,7 +18,9 @@ import { fileURLToPath } from "node:url";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const MAIN = path.join(root, "data/all_games.csv");
 const FULL = path.join(root, "data/all_games_full.csv");
-const OUT = path.join(root, "public/games/games.json");
+const FULL_OUT = path.join(root, "data/games.json");
+const PUB = path.join(root, "public/games");
+export const SHARD_SIZE = 128; // ~3-4 KB per shard after compression
 const MAX_COPIES = 4;
 
 // Names that are scraping debris rather than games (mojibake, "?", "[!] COMMENTS").
@@ -89,12 +93,52 @@ export function buildCatalog(mainRows, fullRows) {
   return { cat: { v: 1, sources, prefixes, genres, games }, dropped };
 }
 
+// Full catalogue -> { index, shards[] } (see decodeIndex / applyShard in public/js/games-core.js).
+// Each shard has its own small prefix table so it can be decoded on its own.
+export function splitCatalog(cat, shardSize = SHARD_SIZE) {
+  const index = { v: 2, shardSize, shards: Math.ceil(cat.games.length / shardSize), sources: cat.sources, genres: cat.genres, games: [] };
+  const shards = [];
+  for (let k = 0; k < index.shards; k++) {
+    const pMap = new Map(), prefixes = [];
+    const P = (i) => { let j = pMap.get(i); if (j === undefined) { j = prefixes.length; prefixes.push(cat.prefixes[i]); pMap.set(i, j); } return j; };
+    const games = cat.games.slice(k * shardSize, (k + 1) * shardSize).map((r) => {
+      const [name, s, p, suffix, gi, alts = [], image = ""] = r;
+      const altSrc = [], shardAlts = [];
+      for (let i = 0; i + 2 < alts.length; i += 3) { altSrc.push(alts[i]); shardAlts.push(alts[i], P(alts[i + 1]), alts[i + 2]); }
+      index.games.push(altSrc.length ? [name, s, gi, altSrc] : [name, s, gi]);
+      return [P(p), suffix, shardAlts, image];
+    });
+    shards.push({ prefixes, games });
+  }
+  return { index, shards };
+}
+
+export function writeSplit(cat, dir = PUB) {
+  const { index, shards } = splitCatalog(cat);
+  const shardDir = path.join(dir, "shards");
+  fs.rmSync(shardDir, { recursive: true, force: true });
+  fs.mkdirSync(shardDir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "index.json"), JSON.stringify(index));
+  shards.forEach((s, k) => fs.writeFileSync(path.join(shardDir, `${k}.json`), JSON.stringify(s)));
+  fs.rmSync(path.join(dir, "games.json"), { force: true }); // the old single-file catalogue
+  return { index, shards };
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const main = parseCsv(fs.readFileSync(MAIN, "utf8"));
-  const full = fs.existsSync(FULL) ? parseCsv(fs.readFileSync(FULL, "utf8")) : [];
-  const { cat, dropped } = buildCatalog(main, full);
-  fs.mkdirSync(path.dirname(OUT), { recursive: true });
-  fs.writeFileSync(OUT, JSON.stringify(cat));
-  const kb = Math.round(fs.statSync(OUT).size / 1024);
-  console.log(`games.json: ${cat.games.length} games, ${cat.sources.length} sources, ${cat.prefixes.length} prefixes, ${kb} KB (dropped ${dropped} junk rows)`);
+  let cat;
+  if (fs.existsSync(MAIN)) {
+    const main = parseCsv(fs.readFileSync(MAIN, "utf8"));
+    const full = fs.existsSync(FULL) ? parseCsv(fs.readFileSync(FULL, "utf8")) : [];
+    const built = buildCatalog(main, full);
+    cat = built.cat;
+    fs.mkdirSync(path.dirname(FULL_OUT), { recursive: true });
+    fs.writeFileSync(FULL_OUT, JSON.stringify(cat));
+    console.log(`data/games.json: ${cat.games.length} games, ${cat.sources.length} sources (dropped ${built.dropped} junk rows)`);
+  } else {
+    cat = JSON.parse(fs.readFileSync(FULL_OUT, "utf8"));
+    console.log(`No CSVs in data/; re-splitting data/games.json (${cat.games.length} games)`);
+  }
+  const { index, shards } = writeSplit(cat);
+  const kb = Math.round(fs.statSync(path.join(PUB, "index.json")).size / 1024);
+  console.log(`public/games/index.json: ${kb} KB, ${shards.length} shards of ${index.shardSize}`);
 }

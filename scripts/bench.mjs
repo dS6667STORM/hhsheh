@@ -1,14 +1,3 @@
-// bench.mjs - real before/after benchmark for HALO BROWSER (Node 18+, no dependencies).
-//
-//   node bench.mjs run  --base https://your-halo.example --paths /,/app.js,/big.bin \
-//                       --runs 20 --concurrency 6 --out before.json
-//   node bench.mjs compare before.json after.json
-//
-// Measures against YOUR deployment, over YOUR network: TTFB (time to response headers),
-// total time, download throughput, error rate, and behaviour under parallel load.
-// Run it before and after each change. Numbers are only comparable from the same
-// machine and network, at similar times of day.
-
 import { writeFileSync, readFileSync } from "node:fs";
 
 const args = process.argv.slice(2);

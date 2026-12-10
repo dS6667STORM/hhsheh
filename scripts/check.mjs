@@ -1,20 +1,18 @@
 // Sanity check: required runtime files exist after prepare:assets.
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 
 const required = [
   "public/index.html",
   "public/sw.js",
   "public/js/app.js",
   "public/js/wisp-picker.js",
-  "public/js/boot.js",
-  "public/js/extras.js",
+  "public/js/util.js",
   "public/js/wallpapers.js",
-  "public/wallpapers/campfire.mp4",
-  "public/wallpapers/wukong.webp",
-  "public/wallpapers/moonlit-tree.webp",
+  "public/js/free-models.js",
   "public/js/games-core.js",
   "public/js/games-ui.js",
-  "public/games/games.json", // run `npm run games` to rebuild it from data/*.csv
+  "public/games/index.json", // run `npm run games` to rebuild index + shards
+  "public/games/shards/0.json",
   "public/js/cache-policy.js", // imported by sw.js: if it is missing the service worker fails to install
   "public/_headers",
   "public/css/halo.css",
@@ -31,5 +29,14 @@ if (missing.length) {
   console.error("\nRun `npm install` then `npm run prepare:assets`.");
   console.error("Scramjet's dist layout can change between versions; inspect node_modules/@mercuryworkshop/*/dist.");
   process.exit(1);
+}
+// Unpinned runtime packages mean the next deploy can ship a different, untested Scramjet build.
+const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+const loose = Object.entries(pkg.dependencies || {}).filter(([, v]) => !/^\d+\.\d+\.\d+$/.test(v));
+if (loose.length) {
+  const msg = `unpinned dependencies (${loose.map(([n, v]) => `${n}@${v}`).join(", ")}). Run \`npm install && npm run pin\`.`;
+  // `npm run deploy` passes --strict: never ship an untested proxy engine build.
+  if (process.argv.includes("--strict")) { console.error("error: " + msg); process.exit(1); }
+  console.warn("warning: " + msg);
 }
 console.log("check ok");
