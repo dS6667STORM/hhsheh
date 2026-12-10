@@ -1071,5 +1071,12 @@ function startPresence() {
 $("welcome-dialog").showModal();
 newTab();
 renderStatus();
-initProxy().then(checkWisp);
+// Paint the home UI first. On phones/iPads the proxy (wasm + libcurl ~2.5 MB) is heavy;
+// start it right after the first frame so the Christmas/home screen appears instantly.
+const startEngine = () => initProxy().then(checkWisp);
+if (typeof requestAnimationFrame === "function") {
+  requestAnimationFrame(() => setTimeout(startEngine, 40));
+} else {
+  setTimeout(startEngine, 60);
+}
 startPresence();
