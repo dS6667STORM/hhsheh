@@ -50,10 +50,30 @@ svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
   position:absolute;inset:0;z-index:1;overflow:auto;
   display:flex;flex-direction:column;align-items:center;
   padding:0 20px 96px;
-  /* Clean HALO default — wallpapers override via [data-wall] */
-  background: var(--bg);
+  /* Default festive gradient (matches the Lumen-style home). Wallpapers override via [data-wall] */
+  background:
+    radial-gradient(ellipse 120% 80% at 50% 0%, rgba(120,20,40,.55) 0%, transparent 55%),
+    radial-gradient(ellipse 100% 70% at 80% 100%, rgba(20,60,40,.5) 0%, transparent 50%),
+    radial-gradient(ellipse 80% 60% at 10% 90%, rgba(40,20,60,.35) 0%, transparent 45%),
+    linear-gradient(180deg, #1a0a12 0%, #0c0e14 40%, #0a1210 100%);
   color:var(--text);
   contain:layout style paint;
+}
+/* Soft falling dots (snow) — disabled in low-detail mode for speed */
+.newtab:not([data-wall]):not([data-lowdetail="1"])::before{
+  content:"";
+  position:absolute;inset:0;pointer-events:none;z-index:0;
+  background-image:
+    radial-gradient(1.5px 1.5px at 10% 20%, rgba(255,255,255,.7) 50%, transparent 51%),
+    radial-gradient(1.5px 1.5px at 30% 60%, rgba(255,255,255,.5) 50%, transparent 51%),
+    radial-gradient(1px 1px at 50% 30%, rgba(255,255,255,.6) 50%, transparent 51%),
+    radial-gradient(1.5px 1.5px at 70% 80%, rgba(255,255,255,.45) 50%, transparent 51%),
+    radial-gradient(1px 1px at 85% 15%, rgba(255,255,255,.55) 50%, transparent 51%),
+    radial-gradient(1.5px 1.5px at 20% 85%, rgba(255,255,255,.4) 50%, transparent 51%),
+    radial-gradient(1px 1px at 60% 50%, rgba(255,255,255,.5) 50%, transparent 51%),
+    radial-gradient(1.5px 1.5px at 95% 45%, rgba(255,255,255,.35) 50%, transparent 51%);
+  background-size: 100% 100%;
+  opacity:.85;
 }
 /* Built-in CSS wallpapers + custom image */
 .newtab[data-wall]{
@@ -143,10 +163,11 @@ svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .launch-bar input::placeholder{color:var(--muted)}
 .launch-btn{
   height:42px;padding:0 22px;border:0;border-radius:999px;
-  background:linear-gradient(135deg,#f0f4ff,#d8e4ff);
-  color:#0b0b0b;font-weight:700;font-size:14px;
+  background:linear-gradient(135deg,#ff4d4d,#e63946);
+  color:#fff;font-weight:700;font-size:14px;
+  box-shadow:0 4px 14px rgba(230,57,70,.35);
 }
-.launch-btn:hover{filter:brightness(1.04)}
+.launch-btn:hover{filter:brightness(1.08);box-shadow:0 6px 18px rgba(230,57,70,.45)}
 .launch-btn:active{transform:scale(.97)}
 
 .action-pills{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;max-width:640px;margin-top:14px}
@@ -365,20 +386,76 @@ svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .loading-track i{display:block;height:100%;width:40%;background:var(--accent);animation:load 1s ease-in-out infinite}
 @keyframes load{0%{transform:translateX(-100%)}100%{transform:translateX(300%)}}
 
-@media (max-width:720px){
-  #sidebar{width:56px;flex-basis:56px;padding:8px 4px}
-  .side-link span{display:none}
-  .side-link{padding:10px 2px}
-  .tab{width:140px;min-width:80px;flex-basis:140px}
-  .top-float{margin:12px 8px 0;width:auto;max-width:none}
+/* ---------- Mobile / tablet (phones + iPad portrait) ---------- */
+@media (max-width:900px){
+  /* Hide left sidebar on mobile; use the floating top bar instead */
+  #sidebar{display:none !important}
+  #workspace{width:100%}
+  .strip{padding-top:max(6px, env(safe-area-inset-top))}
+  .toolbar{padding-left:6px;padding-right:6px;gap:2px}
+  .toolbar .pill, .toolbar #open-ai, .toolbar #open-games, .toolbar #bookmark,
+  .toolbar #open-bookmarks, .toolbar #open-history, .toolbar #fullscreen{display:none}
+  .tab{width:120px;min-width:72px;flex-basis:120px}
+  .ibtn{width:40px;height:40px;min-width:40px;min-height:40px} /* 44px-ish touch targets */
+  .ibtn.sm{width:36px;height:36px}
+  .omnibox{min-height:40px}
+  #url{font-size:16px} /* prevent iOS zoom-on-focus */
+  .top-float{
+    margin:max(10px, env(safe-area-inset-top)) 10px 0;
+    width:auto;max-width:none;
+    padding:4px 6px;
+  }
   .home-pill span{display:none}
-  .action-pills{gap:6px}
+  .top-float-icons .ibtn{width:38px;height:38px}
+  .hero{margin-top:clamp(16px,5vh,40px);gap:10px}
+  .logo{font-size:clamp(42px,14vw,72px)}
+  .launch-bar{
+    height:50px;max-width:100%;
+    margin-left:4px;margin-right:4px;
+  }
+  .launch-bar input{font-size:16px} /* prevent iOS zoom */
+  .launch-btn{height:40px;padding:0 18px;font-size:15px}
+  .action-pills{gap:8px;padding:0 4px;max-width:100%}
+  .action-pill{
+    height:40px;padding:0 12px;font-size:12px;
+    min-height:40px;
+  }
   .action-pill span{font-size:12px}
-  .favs{grid-template-columns:repeat(4,72px);gap:12px 18px}
-  .fav-tile{width:72px;height:72px}
-  .engine-badge{left:10px;bottom:10px;padding:6px 10px}
-  .customize{right:10px;bottom:10px;padding:8px 12px}
+  .home-shortcuts{
+    grid-template-columns:1fr 1fr;
+    gap:8px;margin-top:18px;padding:0 4px;
+  }
+  .home-shortcut{padding:12px;min-height:64px}
+  .favs{grid-template-columns:repeat(4,minmax(64px,1fr));gap:10px 12px;padding:0 4px}
+  .fav-tile{width:100%;height:auto;aspect-ratio:1}
+  .engine-badge{left:10px;bottom:max(12px, env(safe-area-inset-bottom));padding:6px 10px;font-size:11px}
+  .customize{right:10px;bottom:max(12px, env(safe-area-inset-bottom));padding:8px 12px}
+  .panel{width:100%;max-width:100%;border-radius:16px 16px 0 0}
+  .toast{bottom:max(20px, env(safe-area-inset-bottom));max-width:min(360px,92vw)}
+  .newtab{padding-bottom:max(80px, calc(env(safe-area-inset-bottom) + 60px));padding-left:12px;padding-right:12px}
+  /* Prefer visual viewport on iOS when keyboard / toolbars change */
+  #app{height:100dvh;min-height:-webkit-fill-available}
 }
+
+@media (max-width:480px){
+  .top-float-icons{gap:0}
+  .top-float-icons .ibtn{width:36px;height:36px}
+  .action-pills{gap:6px}
+  .action-pill{padding:0 10px}
+  .home-shortcuts{grid-template-columns:1fr}
+  .logo{font-size:clamp(36px,16vw,56px)}
+  .launch-bar{height:48px}
+}
+
+/* Coarse pointer (touch) — larger hit areas even on larger tablets */
+@media (pointer:coarse){
+  .ibtn,.action-pill,.home-shortcut,.side-link,.launch-btn,.home-pill{
+    min-height:44px;
+  }
+  .action-pill{min-height:40px}
+  .fav-del{display:grid} /* always show delete on touch */
+}
+
 @media (prefers-reduced-motion:reduce){
   *{animation:none!important;transition:none!important}
 }
