@@ -20,8 +20,13 @@
     // Extra hostnames (comma separated) allowed to open the Wisp websocket.
     // The Worker's own hostname is always allowed, so this can stay empty.
     "ALLOWED_HOSTS": "",
-    // Max new Wisp connections per client IP per minute (per Worker isolate).
-    "WISP_RATE_PER_MINUTE": "120"
+    // Max new Wisp connections per client IP per minute. This counter lives in one Worker isolate,
+    // so a busy site spread over many isolates lets a client exceed it; for a global limit, enable
+    // the WISP_LIMITER binding below (the Worker already uses it when present).
+    "WISP_RATE_PER_MINUTE": "150",
+    // Per-stream upload window in packets and max streams per WebSocket (see src/wisp.js).
+    "WISP_BUFFER": "128",
+    "WISP_MAX_STREAMS": "256"
   }
 
   // Secrets (set with `wrangler secret put <NAME>` or in the dashboard, never commit):
