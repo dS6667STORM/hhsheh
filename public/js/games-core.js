@@ -9,7 +9,8 @@ export const normalize = (s) => {
 
 export function hueOf(str) { let h = 0; for (const c of str) h = (h * 31 + c.charCodeAt(0)) % 360; return h; }
 
-// games.json -> [{ id, name, norm, words, source, genre, copies: [{ url, source }] }]  (already sorted A-Z)
+// Full catalogue -> [{ id, name, norm, words, source, sources, genre, image, copyCount, copies: [{ url, source }] }]
+// (already sorted A-Z). Used by the build and tests; the browser loads the split form below.
 export function decodeCatalog(cat) {
   const { sources, prefixes, genres, games } = cat;
   return games.map((r, id) => {
@@ -17,11 +18,44 @@ export function decodeCatalog(cat) {
     const copies = [{ url: prefixes[p] + suffix, source: sources[s] }];
     if (alts) for (let i = 0; i + 2 < alts.length; i += 3) copies.push({ url: prefixes[alts[i + 1]] + alts[i + 2], source: sources[alts[i]] });
     return {
-      id, name, norm: normalize(name),
-      words: name.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean),
-      source: sources[s], genre: genres[gi] || "", image: typeof image === "string" && /^https:\/\//i.test(image) ? image : "", copies,
+      ...entry(id, name, sources[s], genres[gi] || "", copies.map((c) => c.source)),
+      image: safeImage(image), copyCount: copies.length, copies,
     };
   });
+}
+
+const safeImage = (u) => (typeof u === "string" && /^https:\/\//i.test(u) ? u : "");
+function entry(id, name, source, genre, all) {
+  return { id, name, norm: normalize(name), words: name.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean), source, sources: [...new Set(all)], genre };
+}
+
+// Split catalogue, as written by scripts/build-games.mjs:
+//   /games/index.json        { v: 2, shardSize, shards, sources, genres, games: [[name, source, genre, [altSources]?], ...] }
+//   /games/shards/<k>.json   { prefixes, games: [[prefix, suffix, [altSource, altPrefix, altSuffix, ...], image], ...] }
+// The index (names, sources, genres) is all search and filters need; links and cover art for game
+// k*shardSize .. (k+1)*shardSize-1 are fetched only when one of those tiles is shown or opened.
+export function decodeIndex(idx) {
+  const { sources, genres, games } = idx;
+  return games.map(([name, s, gi, alts], id) => {
+    const all = [sources[s], ...(alts || []).map((a) => sources[a])];
+    return { ...entry(id, name, sources[s], genres[gi] || "", all), image: "", copyCount: all.length, copies: null };
+  });
+}
+
+export const shardOf = (id, shardSize) => Math.floor(id / shardSize);
+
+// Fills in copies (links) and image for one shard's games. Returns the number of games filled.
+export function applyShard(list, k, shard, shardSize, sources) {
+  const { prefixes, games } = shard;
+  let n = 0;
+  games.forEach(([p, suffix, alts, image], j) => {
+    const g = list[k * shardSize + j];
+    if (!g) return;
+    const copies = [{ url: prefixes[p] + suffix, source: g.source }];
+    if (alts) for (let i = 0; i + 2 < alts.length; i += 3) copies.push({ url: prefixes[alts[i + 1]] + alts[i + 2], source: sources[alts[i]] });
+    g.copies = copies; g.copyCount = copies.length; g.image = safeImage(image); n++;
+  });
+  return n;
 }
 
 // Filters by source / genre / a Set of names, then by query. With a query, best matches come first:
@@ -29,7 +63,7 @@ export function decodeCatalog(cat) {
 // ("1v1lol" finds "1v1.LOL"). Without a query the A-Z order is kept.
 export function searchGames(list, { q = "", source = "", genre = "", only = null } = {}) {
   let out = list;
-  if (source) out = out.filter((g) => g.copies.some((c) => c.source === source));
+  if (source) out = out.filter((g) => g.sources.includes(source));
   if (genre) out = out.filter((g) => g.genre === genre);
   if (only) out = out.filter((g) => only.has(g.name));
   const tokens = String(q).toLowerCase().split(/\s+/).map(normalize).filter(Boolean);

@@ -22,17 +22,17 @@
   const DEFAULTS = {
     // Desktop: larger waves + short delay = first answer arrives sooner.
     // Mobile: smaller waves + more patience = fewer dropped sockets on flaky radios.
-    waveSize: isMobileLike ? 4 : 10,
-    waveDelayMs: isMobileLike ? 400 : 90,
-    probeTimeoutMs: isMobileLike ? 5000 : 1800,
-    verifyTimeoutMs: isMobileLike ? 5500 : 2400,
+    waveSize: isMobileLike ? 4 : 14,
+    waveDelayMs: isMobileLike ? 400 : 45,
+    probeTimeoutMs: isMobileLike ? 5000 : 1200,
+    verifyTimeoutMs: isMobileLike ? 5500 : 1800,
     alpha: 0.4,                       // adapt quickly to a newly fast server
     failThreshold: isMobileLike ? 1 : 2,
     failBackoffMs: isMobileLike ? 2 * 3600e3 : 3 * 3600e3,
     bestTtlMs: 24 * 3600e3,
     recheckMs: isMobileLike ? 15 * 60e3 : 30 * 60e3,
     recheckTop: 3, recheckExplore: 3,
-    switchRatio: 0.8, switchMinGainMs: 25,
+    switchRatio: 0.72, switchMinGainMs: 40,
   };
   const KEY_STATS = "wispStats";
   const KEY_BEST = "wispBest";

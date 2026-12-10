@@ -1,8 +1,8 @@
 // Games page: search, filters, favorites, recents. Opening a game is handed to app.js (onOpen),
 // which loads it through the Scramjet proxy like any other address.
-import { decodeCatalog, searchGames, hueOf } from "./games-core.js";
+import { decodeIndex, applyShard, shardOf, searchGames, hueOf } from "./games-core.js";
 
-const PAGE = 120; // tiles drawn per batch; the full list is ~9000
+const PAGE = 120; // tiles drawn per batch; the full list is ~77,000
 
 export function createGamesUI({ root, LS, svgIcon, toast, onOpen }) {
   const $q = (s) => root.querySelector(s);
@@ -12,18 +12,54 @@ export function createGamesUI({ root, LS, svgIcon, toast, onOpen }) {
   const favs = new Set(LS.get("gamefavs", []));
   let recent = LS.get("gamerecent", []);
   const copyAt = LS.get("gamecopy", {}); // game name -> which copy (mirror) was used last
-  let list = null, loadP = null, results = [], shown = 0, mode = "all", timer;
+  let list = null, index = null, loadP = null, results = [], shown = 0, mode = "all", timer;
+  const shardP = new Map(); // shard number -> Promise (links + cover art for 128 games)
 
+  const getJson = (u) => fetch(u).then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); });
+
+  // Only the search index loads up front; links and art come in small shards as tiles appear.
   function load() {
-    return (loadP ||= fetch("/games/games.json")
-      .then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
-      .then((cat) => { list = decodeCatalog(cat); fillSources(); })
+    return (loadP ||= getJson("/games/index.json")
+      .then((idx) => { index = idx; list = decodeIndex(idx); fillSources(); })
       .catch((e) => { loadP = null; throw e; }));
   }
 
+  function ensureShard(k) {
+    let p = shardP.get(k);
+    if (!p) {
+      p = getJson(`/games/shards/${k}.json`)
+        .then((shard) => { applyShard(list, k, shard, index.shardSize, index.sources); })
+        .catch((e) => { shardP.delete(k); throw e; });
+      shardP.set(k, p);
+    }
+    return p;
+  }
+  const ensureGame = (g) => (g.copies ? Promise.resolve() : ensureShard(shardOf(g.id, index.shardSize)));
+
+  // Cover art is filled in when a tile scrolls near the screen.
+  function paintArt(art, g) {
+    if (!g.image) return;
+    art.style.backgroundImage = `url("${g.image.replace(/["\\\\]/g, "")}")`;
+    art.style.backgroundPosition = "center";
+    art.style.backgroundSize = "cover";
+    art.style.color = "transparent";
+    art.setAttribute("aria-hidden", "true");
+  }
+  const artFor = new WeakMap();
+  const artObs = "IntersectionObserver" in window
+    ? new IntersectionObserver((es) => {
+        for (const e of es) {
+          if (!e.isIntersecting) continue;
+          artObs.unobserve(e.target);
+          const g = artFor.get(e.target);
+          if (g) ensureGame(g).then(() => paintArt(e.target, g), () => {});
+        }
+      }, { root, rootMargin: "300px" })
+    : null;
+
   function fillSources() {
     const count = new Map();
-    for (const g of list) for (const s of new Set(g.copies.map((c) => c.source))) count.set(s, (count.get(s) || 0) + 1);
+    for (const g of list) for (const s of g.sources) count.set(s, (count.get(s) || 0) + 1);
     sourceSel.textContent = "";
     const all = document.createElement("option"); all.value = ""; all.textContent = "All sources"; sourceSel.appendChild(all);
     for (const [s, n] of [...count].sort((a, b) => b[1] - a[1])) {
@@ -57,13 +93,8 @@ export function createGamesUI({ root, LS, svgIcon, toast, onOpen }) {
     const art = document.createElement("span"); art.className = "gart";
     art.textContent = (g.name.match(/[A-Za-z0-9]/) || ["?"])[0].toUpperCase();
     art.style.background = `hsl(${hueOf(g.name)} 55% 42%)`;
-    if (g.image) {
-      art.style.backgroundImage = `url("${g.image.replace(/["\\\\]/g, "")}")`;
-      art.style.backgroundPosition = "center";
-      art.style.backgroundSize = "cover";
-      art.style.color = "transparent";
-      art.setAttribute("aria-hidden", "true");
-    }
+    if (g.copies) paintArt(art, g);
+    else if (artObs) { artFor.set(art, g); artObs.observe(art); }
     const label = document.createElement("span"); label.className = "glabel"; label.textContent = g.name;
     btn.append(art, label);
     btn.onclick = () => open(g, false);
@@ -78,8 +109,8 @@ export function createGamesUI({ root, LS, svgIcon, toast, onOpen }) {
     };
     wrap.appendChild(star);
 
-    if (g.copies.length > 1) {
-      const cp = document.createElement("button"); cp.className = "gcopies"; cp.textContent = "×" + g.copies.length;
+    if (g.copyCount > 1) {
+      const cp = document.createElement("button"); cp.className = "gcopies"; cp.textContent = "×" + g.copyCount;
       cp.title = "Doesn't load? Try another copy"; cp.setAttribute("aria-label", "Try another copy of " + g.name);
       cp.onclick = () => open(g, true);
       wrap.appendChild(cp);
@@ -87,7 +118,9 @@ export function createGamesUI({ root, LS, svgIcon, toast, onOpen }) {
     return wrap;
   }
 
-  function open(g, nextCopy) {
+  async function open(g, nextCopy) {
+    try { await ensureGame(g); }
+    catch { toast("Couldn't load that game's link. Check your connection and try again."); return; }
     let i = (copyAt[g.name] || 0) % g.copies.length;
     if (nextCopy) i = (i + 1) % g.copies.length;
     copyAt[g.name] = i; LS.set("gamecopy", copyAt);

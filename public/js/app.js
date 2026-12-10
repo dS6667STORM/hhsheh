@@ -6,7 +6,6 @@
 import { createGamesUI } from "/js/games-ui.js";
 import { prepareHtml, isJsdelivrHtml, parseCommand } from "/js/games-core.js";
 
-import { buildAllow, applyTheme, applyWall } from "/js/boot.js";
 const BRAND = { logo: "HALO", name: "HALO Browser" };
 
 const $ = (id) => document.getElementById(id);
@@ -16,25 +15,17 @@ const LS = {
   set: (k, v) => { try { localStorage.setItem("halo:" + k, JSON.stringify(v)); } catch {} },
 };
 
-applyTheme(document.documentElement, LS.get("theme", {}));   // before first paint of the shell
-applyWall(document.documentElement, LS.get("wall", {}));
-// Phone vs tablet (iPadOS Safari reports a Mac user agent, so it is told apart by touch).
-const UA = navigator.userAgent || "";
-const IS_TABLET = /iPad/.test(UA) || (/Macintosh/.test(UA) && navigator.maxTouchPoints > 1);
-const IS_PHONE = !IS_TABLET && /iPhone|iPod|Android.+Mobile/i.test(UA);
-const IS_TOUCH = IS_PHONE || IS_TABLET || /Android/i.test(UA);
-
 const SEARCH = {
   duckduckgo: "https://html.duckduckgo.com/html/?q=%s",       // no-JS results page: loads far faster through the proxy
   "duckduckgo-full": "https://duckduckgo.com/?q=%s",           // the full JavaScript site
   bing: "https://www.bing.com/search?q=%s",
   brave: "https://search.brave.com/search?q=%s",
 };
-const ACCENTS = { lime: "#b6ff3c", cyan: "#3cd8ff", violet: "#a78bfa", amber: "#ffb43c" };
+const ACCENTS = { blue: "#70afff", lime: "#b6ff3c", cyan: "#3cd8ff", violet: "#a78bfa", amber: "#ffb43c" };
 const MAX_FAVS = 5;
 
 const state = {
-  settings: { engine: "duckduckgo", accent: "lime", wisp: "auto", icons: true, ...LS.get("settings", {}) },
+  settings: { engine: "duckduckgo", accent: "blue", wisp: "auto", icons: true, ...LS.get("settings", {}) },
   bookmarks: LS.get("bookmarks", []),
   history: LS.get("history", []),
   favorites: LS.get("favorites", []),
@@ -80,10 +71,7 @@ function makeLogo(el, host, pageIcon) {
   el.style.background = `hsl(${hueOf(h)} 70% 68%)`;
   const cands = [];
   if (pageIcon) cands.push(pageIcon);
-  if (state.settings.icons && h) {
-    cands.push(`https://icons.duckduckgo.com/ip3/${h}.ico`);
-    cands.push(`https://www.google.com/s2/favicons?domain=${encodeURIComponent(h)}&sz=64`);   // second source if the first is blocked or slow
-  }
+  if (state.settings.icons && h) cands.push(`https://icons.duckduckgo.com/ip3/${h}.ico`);
   const cached = iconCache.get(h);
   if (cached === false) return;
   if (cached) { cands.length = 0; cands.push(cached); }
@@ -93,8 +81,7 @@ function makeLogo(el, host, pageIcon) {
     const img = new Image();
     img.alt = ""; img.decoding = "async"; img.referrerPolicy = "no-referrer";
     img.onload = () => {
-      // Safari reports naturalWidth 0 for SVG icons that have no fixed size, so a real SVG must not be rejected here.
-      if (img.naturalWidth < 2 && !/\.svg(\?|#|$)|^data:image\/svg/i.test(src)) return tryNext();
+      if (img.naturalWidth < 2) return tryNext();
       iconCache.set(h, src);
       el.textContent = ""; el.style.background = "transparent"; el.classList.add("has-icon"); el.appendChild(img);
     };
@@ -201,13 +188,7 @@ function probeWisp(url, ms = 6000, cancel) {
       ws = new WebSocket(url);
     } catch { return end(false); }
     ws.binaryType = "arraybuffer";
-    // A real Wisp server's first packet is CONTINUE (0x03) or INFO (0x05). Anything else (an HTML page, a text
-    // error) is not a usable server, and picking it made pages fail even though "Engine ready" showed.
-    ws.onmessage = (ev) => {
-      if (typeof ev.data === "string" || !ev.data) return end(false);
-      const d = new Uint8Array(ev.data);
-      end(d.length >= 5 && (d[0] === 0x03 || d[0] === 0x05));
-    };
+    ws.onmessage = () => end(true);
     ws.onerror = ws.onclose = () => end(false);
   });
 }
@@ -235,32 +216,30 @@ function warmHosts() {
   const hosts = new Set();
   const add = (u) => { try { const x = new URL(u); if (/^https?:$/.test(x.protocol)) hosts.add(x.origin); } catch {} };
   // Seed heavy sites first so TLS + Wisp streams are ready before the user navigates.
-  if (!IS_PHONE) add("https://www.youtube.com/");   // phones are sent to m.youtube.com
+  add("https://www.youtube.com/");
   add("https://m.youtube.com/");
   add("https://www.google.com/");
   add("https://i.ytimg.com/");
   add("https://yt3.ggpht.com/");
   add("https://www.gstatic.com/");
   add("https://fonts.gstatic.com/");
+  add("https://fonts.googleapis.com/");
+  add("https://play.google.com/");
   add("https://icons.duckduckgo.com/");
   add((SEARCH[state.settings.engine] || SEARCH.duckduckgo).replace("%s", ""));
   state.favorites.forEach((f) => add(f.url));
   const count = {};
-  for (const h of state.history.slice(0, 150)) { try { const o = new URL(h.url).origin; count[o] = (count[o] || 0) + 1; } catch {} }
+  for (const h of state.history.slice(0, 200)) { try { const o = new URL(h.url).origin; count[o] = (count[o] || 0) + 1; } catch {} }
   Object.keys(count).sort((a, b) => count[b] - count[a]).forEach(add);
-  return [...hosts].slice(0, IS_TOUCH ? 3 : 12);   // phones/tablets: more hidden loads would compete with the page the user opens
+  return [...hosts].slice(0, 18);
 }
-const warmFrames = new Set();
-function cancelWarm() { for (const f of warmFrames) { try { f.remove(); } catch {} } warmFrames.clear(); }
 function warmOne(origin) {
   try {
-    if (state.tabs.some((t) => t.loading)) return;   // a real page is loading: leave the connection to it
     const ifr = document.createElement("iframe");
-    warmFrames.add(ifr);
     ifr.setAttribute("aria-hidden", "true"); ifr.tabIndex = -1;
     ifr.style.cssText = "position:fixed;left:-9999px;top:0;width:1px;height:1px;border:0;opacity:0;pointer-events:none";
     document.body.appendChild(ifr);
-    const done = () => { warmFrames.delete(ifr); try { ifr.remove(); } catch {} };
+    const done = () => { try { ifr.remove(); } catch {} };
     ifr.addEventListener("load", () => setTimeout(done, 150));
     setTimeout(done, 8000);
     // robots.txt is tiny and always present — opens the Wisp stream + TLS to that origin.
@@ -270,19 +249,25 @@ function warmOne(origin) {
 function warmUp() {
   if (!state.ready || (navigator.connection && navigator.connection.saveData)) return;
   lastWarm = Date.now();
-  // Fire the first six almost immediately so YouTube/Google/CDN streams exist before navigation.
-  warmHosts().forEach((origin, i) => setTimeout(() => warmOne(origin), i < 6 ? i * 50 : 300 + i * 200));
+  // Fire the first twelve almost immediately so YouTube/Google/CDN streams exist before navigation.
+  warmHosts().forEach((origin, i) => setTimeout(() => warmOne(origin), i < 12 ? i * 22 : 200 + i * 120));
 }
 // Soft reconnect: when the tab returns from background (common on iOS Safari / Android Chrome),
 // re-warm the Wisp socket and, if the engine looks dead, try a quiet recovery.
-let lastReconnect = 0;
-async function softReconnect() {
-  if (!state.ready || Date.now() - lastReconnect < 8000) return;
+let lastReconnect = 0, reconnecting = false, reconnectPending = false, networkGeneration = 0;
+async function softReconnect(force = false) {
+  if (!state.ready || navigator.onLine === false) return;
+  if (reconnecting) { if (force) reconnectPending = true; return; }
+  if (!force && Date.now() - lastReconnect < 8000) return;
   lastReconnect = Date.now();
+  reconnecting = true;
+  const generation = networkGeneration;
+  try {
   // Quick liveness probe of the current Wisp endpoint; if it fails, clear the stored winner so
   // the next full start (or manual retry) races again. Desktop path is unchanged when healthy.
   const url = state.wispUsed || ((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/wisp/");
   const ok = await probeWisp(url, 4500);
+  if (generation !== networkGeneration || navigator.onLine === false) return;
   if (ok !== null) {
     warmUp();
     return;
@@ -290,9 +275,9 @@ async function softReconnect() {
   // Current server is silent. Forget the cached winner so a later initProxy picks a live one.
   try {
     const best = LS.get("wispBest", null);
-    if (best && best.url === state.wispUsed) LS.set("wispBest", null);
+    if (best && best.url === url) LS.set("wispBest", null);
   } catch {}
-  if (state.pages === 0) {
+  if (!state.tabs.some((tab) => tab.frame)) {
     // No open pages: safe to rebuild the transport without disrupting the user.
     state.ready = false;
     setEngine("starting", "Reconnecting…");
@@ -300,57 +285,44 @@ async function softReconnect() {
   } else {
     toast("Connection to the proxy server dropped. Reload a tab or open Connection report to recover.");
   }
+  } finally {
+    reconnecting = false;
+    if (reconnectPending) { reconnectPending = false; softReconnect(true); }
+  }
 }
 
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "visible") return;
+  const elapsed = Date.now() - lastWarm;
   if (Date.now() - lastWarm > 45000) warmUp();
   // Mobile browsers often kill idle WebSockets when backgrounded; attempt a soft recovery.
-  if (Date.now() - lastWarm > 20000) softReconnect();
+  if (elapsed > 20000) softReconnect();
 });
 
 // Online event: network restored after offline (airplane mode, captive portal, etc.).
+window.addEventListener("offline", () => { networkGeneration++; });
 window.addEventListener("online", () => {
-  if (state.ready) softReconnect();
+  networkGeneration++;
+  if (state.ready) softReconnect(true);
   else if (state.engine.phase === "error") {
     toast("Network is back. Retrying the proxy engine…");
     initProxy().then(() => checkWisp(true));
   }
 });
 
-/* Safari and Chrome stop idle service workers; the worker then forgets which tabs are open. It tells every page
-   ($controller$swrevive) and each page must re-register its controller. Without this, images, icons and API calls
-   of an open page (YouTube on iPhone) start failing a few seconds after load. Same approach as Lumen. */
-async function reviveController() {
-  const c = state.controller;
-  if (!c || typeof c.setupMessagePort !== "function") return;
-  try {
-    const reg = await navigator.serviceWorker.getRegistration("/");
-    const w = (reg && reg.active) || navigator.serviceWorker.controller;
-    if (!w) return;
-    c.serviceWorkerController = w;
-    c.setupMessagePort();
-  } catch (e) { console.warn("HALO: controller revive failed", e); }
-}
-try { navigator.serviceWorker.startMessages && navigator.serviceWorker.startMessages(); } catch {}
-if ("serviceWorker" in navigator) {
-  navigator.serviceWorker.addEventListener("message", (e) => { if (e.data && e.data.$controller$swrevive) reviveController(); });
-  // While a site is open, poke the worker so the browser doesn't stop it, and re-register after the app was in the background.
-  setInterval(() => {
-    if (document.visibilityState !== "visible" || !state.pages) return;
-    try { navigator.serviceWorker.controller && navigator.serviceWorker.controller.postMessage({ halo: "ping" }); } catch {}
-  }, 10000);
-  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && state.ready) reviveController(); });
-}
-
 // A failed start (flaky network, service worker still installing) is retried twice before the error is shown.
-async function initProxy() {
+let initPromise = null;
+function initProxy() {
+  if (initPromise) return initPromise;
+  initPromise = initProxyAttempts().finally(() => { initPromise = null; });
+  return initPromise;
+}
+async function initProxyAttempts() {
   for (let i = 0; i < 3; i++) {
     await initProxyOnce();
     if (state.ready) return;
     if (i < 2) await new Promise((r) => setTimeout(r, 1200 * (i + 1)));
   }
-  if (!state.ready && pendingNav) { const p = pendingNav; pendingNav = null; p.tab.loading = false; endProgress(); render(); toast("The proxy engine is offline. Open the connection report for details."); }
 }
 async function initProxyOnce() {
   let step = "Checking browser support";
@@ -366,7 +338,7 @@ async function initProxyOnce() {
     // Register the service worker and pick the Wisp server at the same time (both used to run one after the other).
     step = "Registering service worker";
     const swP = (async () => {
-      const reg = await navigator.serviceWorker.register("/sw.js", { scope: "/", updateViaCache: "none" });
+      const reg = await navigator.serviceWorker.register("/sw.js", { scope: "/" });
       await withTimeout(navigator.serviceWorker.ready, 15000, "The service worker never became active.");
       return navigator.serviceWorker.controller || reg.active;
     })();
@@ -376,10 +348,7 @@ async function initProxyOnce() {
       state.wispUsed = "";
       if (state.settings.wisp === "auto") {
         // Prefer a real external Wisp. Built-in Worker Wisp often cannot load logos/CDNs or YouTube players.
-        // A stored winner is used instantly, so don't wait for /healthz first (that wait was up to 1.8 s on every start).
-        const best = LS.get("wispBest", null);
-        const haveBest = best && state.wispList.includes(best.url) && Date.now() - best.at < 24 * 3600e3;
-        const j = haveBest ? null : await withTimeout(getHealth(), 1800, "healthz timeout").catch(() => null);
+        const j = await withTimeout(getHealth(), 1800, "healthz timeout").catch(() => null);
         const ownBackend = Boolean(j && j.mode === "origin");
         const urls = ownBackend ? [own, ...state.wispList] : state.wispList.slice();
         let pick = await picker.choose(urls, { prefer: ownBackend ? [own] : [] });
@@ -393,7 +362,7 @@ async function initProxyOnce() {
           if (pick.source === "cached" && pick.url !== own) {
             picker.verify(pick.url).then((ok) => {
               if (ok) return;
-              if (state.pages === 0) location.reload(); else toast("Your Wisp server stopped answering. Reload to pick another.");
+              if (!state.tabs.some((tab) => tab.frame)) location.reload(); else toast("Your Wisp server stopped answering. Reload to pick another.");
             });
           }
           if (pick.needsRecheck) picker.recheck(urls);
@@ -408,15 +377,13 @@ async function initProxyOnce() {
     const { Controller } = window.$scramjetController;
     const transport = new window.LibcurlTransport.LibcurlClient({ wisp });
     // Use Scramjet defaults: no Turbo flags or experimental compatibility trade-offs.
-    // prefix is the controller's default, stated so sw.js can recognise proxied requests (see SJ_PREFIX there).
-    const controller = new Controller({ serviceworker: sw, transport, config: { prefix: "/~/sj/" } });
+    const controller = new Controller({ serviceworker: sw, transport });
     await withTimeout(controller.wait(), 15000, "The controller did not respond within 15 seconds.");
 
     state.controller = controller;
     state.ready = true;
     setEngine("ready");
-    if (pendingNav) { const p = pendingNav; pendingNav = null; if (state.tabs.includes(p.tab)) { p.tab.loading = false; navigate(p.tab, p.input, p.title); } }
-    else warmUp();
+    warmUp();
   } catch (err) {
     console.error(err);
     state.ready = false;
@@ -425,25 +392,21 @@ async function initProxyOnce() {
 }
 
 /* ---------- tabs ---------- */
-// Creating an iframe costs ~30 ms, which made "new tab" feel slow. One blank spare is kept ready
-// (built while the browser is idle), so a new tab or Home reset just takes it.
-let spareFrame = null;
-const whenIdle = (fn) => (window.requestIdleCallback ? requestIdleCallback(fn, { timeout: 2000 }) : setTimeout(fn, 200));
-function buildFrame() {
+function makeIframe(id) {
   const iframe = document.createElement("iframe");
-  // YouTube, Google media, and many games need these feature policies (see buildAllow in boot.js).
+  // YouTube, Google media, and many games need these feature policies. Keep the list explicit so
+  // desktop and mobile behave the same; extra tokens are ignored by older browsers.
+  iframe.setAttribute("allow",
+    "fullscreen *; autoplay *; encrypted-media *; picture-in-picture *; " +
+    "clipboard-read *; clipboard-write *; accelerometer *; gyroscope *; web-share *; " +
+    "microphone *; camera *; display-capture *; " +
+    "geolocation *; payment *; usb *; xr-spatial-tracking *"
+  );
   iframe.setAttribute("allowfullscreen", "");
   // Helps some media elements and cross-origin embeds on iOS Safari.
   iframe.setAttribute("referrerpolicy", "no-referrer-when-downgrade");
-  $("frames").appendChild(iframe);
-  return iframe;
-}
-function makeIframe(id) {
-  const iframe = spareFrame || buildFrame();
-  spareFrame = null;
-  iframe.setAttribute("allow", buildAllow(LS.get("permsOff", [])));   // applied at the frame's first navigation
   iframe.dataset.tab = id;
-  whenIdle(() => { if (!spareFrame) spareFrame = buildFrame(); });
+  $("frames").appendChild(iframe);
   return iframe;
 }
 function newTab(url) {
@@ -463,7 +426,6 @@ function activate(id) {
 function closeTab(id) {
   const i = state.tabs.findIndex((t) => t.id === id);
   if (i < 0) return;
-  window.dispatchEvent(new CustomEvent("halo:tabclosed", { detail: { url: state.tabs[i].url, title: state.tabs[i].title } }));
   state.tabs[i].iframe.remove();
   state.tabs.splice(i, 1);
   if (state.tabs.length === 0) return newTab();
@@ -484,15 +446,14 @@ function normalizeNavUrl(url) {
   // Mobile YouTube players are more reliable on m.youtube.com through rewriting proxies.
   try {
     const u = new URL(url);
-    // Phones only: tablets (iPad) get the full site, and touch-screen laptops are not "mobile".
-    if (IS_PHONE && /(^|\.)youtube\.com$/i.test(u.hostname) && u.hostname !== "m.youtube.com") {
+    const mobile = (navigator.maxTouchPoints > 0) || /iPhone|iPad|iPod|Android/i.test(navigator.userAgent || "");
+    if (mobile && /(^|\.)youtube\.com$/i.test(u.hostname) && u.hostname !== "m.youtube.com") {
       u.hostname = "m.youtube.com";
       return u.toString();
     }
   } catch {}
   return url;
 }
-let pendingNav = null;
 function navigate(tab, input, title) {
   if (!tab) return;
   if (runCommand(input)) return;
@@ -500,16 +461,11 @@ function navigate(tab, input, title) {
   if (!url) { toast("That address isn't valid. Only http and https are supported."); return; }
   url = normalizeNavUrl(url);
   if (!state.ready) {
-    if (state.engine.phase === "starting") {
-      // Don't make the person retry: remember the page and open it the moment the engine is ready.
-      pendingNav = { tab, input, title };
-      tab.loading = true; tab.url = url; tab.title = title || hostOf(url); render(); startProgress();
-      return;
-    }
-    toast("The proxy engine is offline. Open the connection report for details.");
+    toast(state.engine.phase === "starting"
+      ? "The engine is still starting. Try again in a moment."
+      : "The proxy engine is offline. Open the connection report for details.");
     return;
   }
-  cancelWarm();
   try {
     if (!tab.frame) {
       tab.frame = state.controller.createFrame(tab.iframe);
@@ -524,9 +480,7 @@ function navigate(tab, input, title) {
     // Watchdog: a page that never finishes must not leave the tab spinning forever.
     clearTimeout(tab.watchdog);
     tab.watchdog = setTimeout(() => { if (tab.loading) { tab.loading = false; endProgress(); render(); toast("This page is taking too long. Try reloading it."); } }, 45000);
-    const before = tab.iframe.contentDocument;
     tab.frame.go(url);
-    watchPaint(tab, before);
   } catch (err) {
     console.error(err);
     tab.loading = false; endProgress(); render();
@@ -534,43 +488,11 @@ function navigate(tab, input, title) {
   }
 }
 
-// "Connecting..." screen. Stage 1 "Connecting" = engine starting or request sent; stage 2 "Loading" = the site's
-// document has started arriving. Hidden as soon as the page has content.
-let flShown = "";
-function renderLoading(tab) {
-  const el = $("frame-loading");
-  const waiting = !!(tab && !tab.frame && tab.loading);                       // queued until the engine is ready
-  const on = !!(tab && tab.loading && (tab.frame ? tab.painted === false : waiting));
-  el.classList.toggle("on", on);
-  if (!on) return;
-  const stage = waiting || tab.stage !== "loading" ? "Connecting" : "Loading";
-  const sub = waiting && !tab.url ? "Starting engine" : hostOf(tab.url || "").replace(/^www\./, "");
-  const key = stage + "|" + sub;
-  if (key === flShown) return;
-  flShown = key;
-  $("fl-text").firstChild.nodeValue = stage;
-  $("fl-sub").textContent = sub;
-}
-// Hides the loading splash as soon as the new page has content, instead of waiting for the slow "load" event
-// (which on sites like YouTube waits for every image and script).
-function watchPaint(tab, before) {
-  clearInterval(tab.paintTimer);
-  const t0 = Date.now();
-  tab.painted = false; tab.stage = "connecting";
-  tab.paintTimer = setInterval(() => {
-    let ready = false, started = false;
-    try { const d = tab.iframe.contentDocument; started = !!(d && d !== before); ready = !!(started && d.readyState !== "loading" && d.body && d.body.childElementCount > 0); } catch { started = ready = true; }
-    if (started && tab.stage !== "loading") { tab.stage = "loading"; render(); }
-    // Show the screen for at least ~350 ms so a fast (cached) page doesn't flash it.
-    if ((ready && Date.now() - t0 > 350) || Date.now() - t0 > 20000 || !tab.loading) { clearInterval(tab.paintTimer); tab.painted = true; render(); }
-  }, 120);
-}
 function realUrl(tab) {
   try { const u = tab.frame && tab.frame.url; return u ? String(u) : tab.url; } catch { return tab.url; }
 }
 function onFrameLoad(tab) {
   clearTimeout(tab.watchdog);
-  clearInterval(tab.paintTimer);
   tab.loading = false;
   tab.url = realUrl(tab);
   try {
@@ -583,7 +505,7 @@ function onFrameLoad(tab) {
       doc.open(); doc.write(prepareHtml(src, at)); doc.close();
     }
     if (doc && doc.title) tab.title = doc.title;
-    const link = doc && (doc.querySelector('link[rel~="icon" i], link[rel="shortcut icon" i]') || doc.querySelector('link[rel~="apple-touch-icon" i], link[rel~="apple-touch-icon-precomposed" i]'));
+    const link = doc && doc.querySelector('link[rel~="icon" i], link[rel="shortcut icon" i]');
     tab.icon = link && link.href ? link.href : "";
   } catch {}
   if (tab.url) { addHistory(tab.url, tab.title); state.pages++; renderStatus(); }
@@ -592,7 +514,6 @@ function onFrameLoad(tab) {
 }
 
 /* ---------- rendering ---------- */
-const groupColor = (g) => "hsl(" + [...g].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 360, 7) + " 70% 60%)";
 function render() {
   const bar = $("tabs");
   bar.textContent = "";
@@ -603,14 +524,13 @@ function render() {
     side.className = "side-tab" + (t.id === state.active ? " active" : "");
     side.setAttribute("role", "button"); side.tabIndex = 0; side.title = t.title || "New tab";
     const sIcon = svgIcon("globe");
-    const sTitle = document.createElement("span"); sTitle.className = "side-tab-title"; sTitle.textContent = (t.group ? t.group + " · " : "") + (t.title || "New tab");
+    const sTitle = document.createElement("span"); sTitle.className = "side-tab-title"; sTitle.textContent = t.title || "New tab";
     const sClose = document.createElement("button"); sClose.type = "button"; sClose.className = "side-tab-x";
     sClose.setAttribute("aria-label", "Close tab"); sClose.appendChild(svgIcon("x"));
     sClose.onclick = (e) => { e.stopPropagation(); closeTab(t.id); };
     side.append(sIcon, sTitle, sClose);
     side.onclick = () => activate(t.id);
     side.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); activate(t.id); } };
-    if (t.group) side.style.boxShadow = "inset 3px 0 0 " + groupColor(t.group);
     if (sideTabs) sideTabs.appendChild(side);
     const el = document.createElement("div");
     el.className = "tab" + (t.id === state.active ? " active" : "");
@@ -622,8 +542,7 @@ function render() {
     else fav.textContent = letterOf(BRAND.logo);
     const title = document.createElement("span");
     title.className = "t";
-    title.textContent = (t.group ? t.group + " · " : "") + (t.loading ? "Loading… " : "") + t.title;
-    if (t.group) el.style.boxShadow = "inset 0 2px 0 " + groupColor(t.group);
+    title.textContent = (t.loading ? "Loading… " : "") + t.title;
     const x = document.createElement("button");
     x.className = "x"; x.setAttribute("aria-label", "Close tab"); x.appendChild(svgIcon("x"));
     x.onclick = (e) => { e.stopPropagation(); closeTab(t.id); };
@@ -632,10 +551,7 @@ function render() {
     bar.appendChild(el);
   }
   const tab = currentTab();
-  const startPage = !(tab && (tab.frame || tab.games || tab.movies || tab.ai));
-  $("newtab").classList.toggle("hidden", !startPage);
-  $("wall").classList.toggle("on", startPage);
-  renderLoading(tab);
+  $("newtab").classList.toggle("hidden", !!(tab && (tab.frame || tab.games || tab.movies || tab.ai)));
   $("ai").classList.toggle("hidden", !(tab && tab.ai && !tab.frame));
   $("side-ai").classList.toggle("active", !!(tab && tab.ai && !tab.frame));
   $("open-ai").classList.toggle("on", !!(tab && tab.ai && !tab.frame));
@@ -732,7 +648,6 @@ $("fav-form").onsubmit = (e) => {
 
 /* ---------- history / bookmarks / settings ---------- */
 function addHistory(url, title) {
-  if (LS.get("private", false)) return;
   if (state.history[0] && state.history[0].url === url) return;
   state.history.unshift({ url, title: title || url, at: Date.now() });
   state.history = state.history.slice(0, 500);
@@ -779,8 +694,6 @@ function openPanel(kind) {
     list(state.history, "No history yet.");
   }
   if (kind === "settings") {
-    const wallHost = document.createElement("div"); body.appendChild(wallHost);
-    import("/js/wallpapers.js").then((m) => wallHost.replaceWith(m.wallpaperField({ LS, toast }))).catch(() => {});
     const f1 = document.createElement("div"); f1.className = "field";
     const l1 = document.createElement("label"); l1.textContent = "Search engine";
     const sel = document.createElement("select");
@@ -807,7 +720,7 @@ function openPanel(kind) {
     const l2b = document.createElement("label"); l2b.textContent = "Site logos";
     const cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = state.settings.icons !== false;
     const cbl = document.createElement("small"); cbl.style.color = "var(--muted)";
-    cbl.textContent = "Fetch tab and favorite logos from DuckDuckGo's (or Google's) icon service when a page doesn't supply one. This sends the site name (not the page) directly, outside the proxy.";
+    cbl.textContent = "Fetch tab and favorite logos from DuckDuckGo's icon service when a page doesn't supply one. This sends the site name (not the page) directly, outside the proxy.";
     cb.onchange = () => { state.settings.icons = cb.checked; LS.set("settings", state.settings); iconCache.clear(); render(); };
     f2b.append(l2b, cb, cbl); body.appendChild(f2b);
 
@@ -845,7 +758,7 @@ function openPanel(kind) {
     f3.append(l3, sel3, inp, test, out, save, note); body.appendChild(f3);
 
     const reset = document.createElement("button"); reset.className = "btn ghost"; reset.textContent = "Reset proxy engine";
-    reset.onclick = async () => { for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister(); try { for (const k of await caches.keys()) if (k.startsWith("halo-")) await caches.delete(k); } catch {} location.reload(); };
+    reset.onclick = async () => { for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister(); location.reload(); };
     body.appendChild(reset);
   }
   panel.hidden = false;
@@ -858,10 +771,14 @@ const games = createGamesUI({
   onOpen: (game, url) => { const t = currentTab(); if (t) navigate(t, url, game.name); },
 });
 function openMovies() {
-  // Built-in Cinema catalog removed: Movies opens aether.st through the proxy.
+  // HALO Cinema is our own same-origin page: its TMDB/poster/archive calls go to this Worker, so it loads
+  // as a plain iframe. Sending it through the proxy would only add a Wisp round trip to every API call.
   let tab = currentTab();
-  if (!tab) tab = newTab();
-  navigate(tab, "https://aether.st/", "Movies");
+  if (!tab || tab.frame) tab = newTab();
+  tab.games = false; tab.movies = true; tab.ai = false; tab.title = "Cinema";
+  const cf = $("cinema-frame");
+  if (!cf.getAttribute("src")) cf.src = "/cinema.html";
+  render();
 }
 function openAI() {
   let tab = currentTab();
@@ -918,6 +835,9 @@ $("open-history").onclick = () => openPanel("history");
 $("open-settings").onclick = () => openPanel("settings");
 $("open-games").onclick = () => openGames();
 $("home-games").onclick = () => openGames();
+$("home-ai").onclick = () => openAI();
+$("home-library").onclick = () => openGames();
+$("home-links").onclick = () => openPanel("bookmarks");
 $("customize").onclick = () => openPanel("settings");
 $("panel-close").onclick = () => ($("panel").hidden = true);
 $("fullscreen").onclick = () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.(); };
@@ -993,13 +913,8 @@ function startPresence() {
   });
 }
 
+$("welcome-dialog").showModal();
 newTab();
 renderStatus();
 initProxy().then(checkWisp);
 startPresence();
-
-// Live wallpaper (only loaded if one is chosen).
-{ const w = LS.get("wall", null); if (w && w.id && w.id !== "none") whenIdle(() => import("/js/wallpapers.js").then((m) => m.syncVideo(LS)).catch(() => {})); }
-
-// Tools (split screen, groups, translate, privacy, …) load after startup so they never delay first use.
-whenIdle(() => import("/js/extras.js").then((m) => m.initExtras({ state, LS, $, toast, newTab, closeTab, activate, navigate, currentTab })).catch((e) => console.warn("HALO tools failed to load:", e)));
