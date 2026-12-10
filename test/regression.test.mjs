@@ -17,7 +17,7 @@ test('every element id that app.js and games-ui.js look up exists in index.html'
 });
 
 test('every bundled halo-local game hub points at a file that exists', async () => {
-  const cat = JSON.parse(await read('public/games/games.json'));
+  const cat = JSON.parse(await read('data/games.json'));
   const local = new Set(cat.prefixes.map((p, i) => (p.startsWith('halo-local:') ? i : -1)).filter((i) => i >= 0));
   const urls = [];
   for (const g of cat.games) {
@@ -39,4 +39,29 @@ test('worker has no hardcoded API credentials and survives an invalid Origin hea
 
 test('opening Games clears the Movies flag so the two panes cannot overlap', async () => {
   assert.match(await read('public/js/app.js'), /tab\.games = true; tab\.movies = false;/);
+});
+
+test('Settings can switch between Scramjet and Ultraviolet and the choice is used at start-up', async () => {
+  const app = await read('public/js/app.js');
+  assert.match(app, /Proxy engine/);
+  assert.match(app, /\["ultraviolet", "Ultraviolet"\]/);
+  assert.match(app, /proxyEngine\(\) === "ultraviolet"/);
+  assert.match(app, /startUltraviolet\(\{ wisp: wispP \}\)/);
+  assert.match(await read('public/uv-sw.js'), /scope|__uv\$config/);
+});
+
+test('engine speed settings: only the chosen engine is fetched, Scramjet source maps are off, Ultraviolet starts in parallel', async () => {
+  const html = await read('public/index.html');
+  const app = await read('public/js/app.js');
+  assert.match(html, /__haloUv/);
+  assert.match(html, /if \(!window\.__haloUv\) document\.write\(/);
+  assert.match(app, /scramjetConfig: \{ flags: \{ sourcemaps: false \} \}/);
+  assert.match(app, /startUltraviolet\(\{ wisp: wispP \}\)/);
+  assert.match(await read('package.json'), /"update-engines"/);
+});
+
+test('the HALO AI iframe allows screen capture (otherwise Screen share is blocked inside HALO)', async () => {
+  const html = await read('public/index.html');
+  const tag = html.match(/<iframe id="ai-frame"[^>]*>/)[0];
+  assert.match(tag, /allow="[^"]*display-capture \*/);
 });

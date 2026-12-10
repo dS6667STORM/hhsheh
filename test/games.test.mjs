@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { decodeCatalog, searchGames, prepareHtml, isJsdelivrHtml, normalize, parseCommand } from "../public/js/games-core.js";
-import { parseCsv, buildCatalog } from "../scripts/build-games.mjs";
+import { decodeCatalog, decodeIndex, applyShard, shardOf, searchGames, prepareHtml, isJsdelivrHtml, normalize, parseCommand } from "../public/js/games-core.js";
+import { parseCsv, buildCatalog, splitCatalog } from "../scripts/build-games.mjs";
 
 const csv = (rows) => rows.map((r) => r.join(",")).join("\r\n") + "\r\n";
 const HEAD = ["name", "url", "source", "kind", "genre", "thumb"];
@@ -80,14 +80,62 @@ test("isJsdelivrHtml", () => {
   assert.ok(!isJsdelivrHtml("https://example.com/x.html"));
 });
 
-test("the shipped public/games/games.json is valid and decodes", () => {
-  const real = decodeCatalog(JSON.parse(fs.readFileSync(new URL("../public/games/games.json", import.meta.url), "utf8")));
+test("split index + shards decode to exactly the full catalogue", () => {
+  const { index, shards } = splitCatalog(cat, 2);
+  assert.equal(shards.length, Math.ceil(cat.games.length / 2));
+  const lazy = decodeIndex(index);
+  // Before any shard: searchable and filterable, with copy counts, but no links yet.
+  assert.deepEqual(lazy.map((g) => g.name), list.map((g) => g.name));
+  assert.deepEqual(searchGames(lazy, { source: "C" }).map((g) => g.name), ["Slope"]);
+  assert.equal(lazy.find((g) => g.name === "Slope").copyCount, 4);
+  assert.equal(lazy[0].copies, null);
+  shards.forEach((sh, k) => applyShard(lazy, k, sh, index.shardSize, index.sources));
+  assert.deepEqual(lazy, list);
+  assert.equal(shardOf(5, 2), 2);
+});
+
+const shipped = JSON.parse(fs.readFileSync(new URL("../data/games.json", import.meta.url), "utf8"));
+const shippedIndex = JSON.parse(fs.readFileSync(new URL("../public/games/index.json", import.meta.url), "utf8"));
+
+test("the catalogue source data/games.json is valid and decodes", () => {
+  const real = decodeCatalog(shipped);
   assert.ok(real.length > 70000, "HALO OS games are merged into the browser catalog");
   for (const g of real) { assert.ok(g.name); assert.match(g.copies[0].url, /^(https?:\/\/|halo-local:\/games\/halo-os-packs\/)/); }
   assert.ok(real.some((g) => g.source.startsWith("HALO OS · ")), "imported games retain their HALO OS source");
   assert.ok(real.some((g) => g.image.startsWith("https://")), "available cover art is retained");
   assert.ok(real.some((g) => g.name === "Dominum Games" && g.copies[0].url.startsWith("halo-local:")), "embedded HALO OS game hubs are bundled locally");
   assert.equal(searchGames(real, { q: "slope" })[0].norm.startsWith("slope"), true);
+});
+
+test("the deployed index + shards are up to date with data/games.json (run `npm run games` if not)", () => {
+  const { index, shards } = splitCatalog(shipped);
+  assert.deepEqual(shippedIndex, index);
+  assert.equal(fs.readdirSync(new URL("../public/games/shards/", import.meta.url)).length, shards.length);
+  for (const k of [0, Math.floor(shards.length / 2), shards.length - 1]) {
+    assert.deepEqual(JSON.parse(fs.readFileSync(new URL(`../public/games/shards/${k}.json`, import.meta.url), "utf8")), shards[k]);
+  }
+  assert.ok(!fs.existsSync(new URL("../public/games/games.json", import.meta.url)), "the 10 MB single-file catalogue is no longer deployed");
+});
+
+test("the index the browser downloads first stays small", () => {
+  const bytes = fs.statSync(new URL("../public/games/index.json", import.meta.url)).size;
+  assert.ok(bytes < 3 * 1024 * 1024, `index.json is ${bytes} bytes`);
+  for (const f of fs.readdirSync(new URL("../public/games/shards/", import.meta.url))) {
+    assert.ok(fs.statSync(new URL(`../public/games/shards/${f}`, import.meta.url)).size < 64 * 1024, f);
+  }
+});
+
+test("the Games page loads the index first and fetches links/art per shard", () => {
+  const ui = fs.readFileSync(new URL("../public/js/games-ui.js", import.meta.url), "utf8");
+  assert.match(ui, /getJson\("\/games\/index\.json"\)/);
+  assert.match(ui, /`\/games\/shards\/\$\{k\}\.json`/);
+  assert.match(ui, /await ensureGame\(g\)/);
+  assert.doesNotMatch(ui, /games\.json"/);
+  // Links are not loaded until a shard arrives, so nothing outside open()/ensureGame may read g.copies unguarded.
+  const fill = ui.slice(ui.indexOf("function fillSources"), ui.indexOf("function refresh"));
+  assert.match(fill, /g\.sources/);
+  assert.doesNotMatch(fill, /g\.copies/);
+  assert.match(ui, /g\.copyCount > 1/);
 });
 
 test("parseCommand: halo//games in its spellings, with an optional search", () => {

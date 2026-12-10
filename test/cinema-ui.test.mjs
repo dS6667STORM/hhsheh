@@ -5,10 +5,11 @@ import { readFile } from 'node:fs/promises';
 const rd = (p) => readFile(new URL(p, import.meta.url), 'utf8');
 const [html, app, worker, cinema] = await Promise.all([rd('../public/index.html'), rd('../public/js/app.js'), rd('../src/worker.js'), rd('../public/cinema.html')]);
 
-test('Movies sidebar button opens aether.st through the proxy (built-in Cinema page is not wired in)', () => {
-  assert.match(html, /id="side-movies"[^>]*>[\s\S]*?<span>Movies<\/span>/);
-  assert.match(app, /navigate\(tab, "https:\/\/aether\.st\/", "Movies"\)/);
-  assert.match(app, /cmd\.name === "movies" \|\| cmd\.name === "cinema"/);
+test('HALO Cinema is in the sidebar and loads /cinema.html in the app viewport', () => {
+  assert.match(html, /id="side-movies"[^>]*>[\s\S]*?<span>Cinema<\/span>/);
+  assert.match(html, /id="cinema-frame"/);
+  assert.match(app, /cf\.src = "\/cinema\.html"/);
+  assert.match(app, /cmd\.name === "cinema"/);
 });
 
 test('cinema page is Netflix-style: nav, billboard, rails, modal, player', () => {
