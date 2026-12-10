@@ -2,11 +2,13 @@
 // Used when no WISP_ORIGIN secret is set. Limits (Cloudflare's, not ours): no UDP, no private
 // ranges, and Workers generally cannot open TCP to Cloudflare-proxied sites. For full
 // coverage, host a Wisp server on a VPS (see Deploy/) and set WISP_ORIGIN.
+//
 import { connect } from "cloudflare:sockets";
+import { blockedHost } from "./net-guard.js";
 
 const T = { CONNECT: 1, DATA: 2, CONTINUE: 3, CLOSE: 4 };
-const BUFFER = 3072; // per-stream flow-control window, in packets (max throughput for YouTube/media/games)
 const dec = new TextDecoder();
+const CHUNK = 65536;
 
 function pkt(type, id, payload) {
   const out = new Uint8Array(5 + payload.length);
@@ -22,28 +24,19 @@ function contPkt(id, n) {
   return pkt(T.CONTINUE, id, p);
 }
 
-// Refuse loopback / private / link-local targets (defence in depth; Workers also block most of these).
-function blockedHost(h) {
-  h = h.toLowerCase().replace(/^\[|\]$/g, "");
-  if (!h || h === "localhost" || /\.(localhost|local|internal)$/.test(h)) return true;
-  const m = h.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
-  if (m) {
-    const a = +m[1], b = +m[2];
-    return a === 0 || a === 10 || a === 127 || a >= 224 ||
-      (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127);
-  }
-  if (h.includes(":")) return h === "::" || h === "::1" || /^f[cd]/.test(h) || /^fe[89ab]/.test(h) || h.startsWith("::ffff:");
-  return false;
-}
-
 export function acceptWisp(env, request) {
   const [client, server] = Object.values(new WebSocketPair());
   server.accept();
 
   const ports = new Set((env.WISP_ALLOWED_PORTS || "80,443,8080,8443").split(",").map((p) => parseInt(p, 10)));
   // YouTube and modern sites open many parallel connections; keep headroom under load.
-  const maxStreams = parseInt(env.WISP_MAX_STREAMS || "1200", 10);
+  // Cloudflare caps simultaneous outbound connections per request and queues the rest, so a huge
+  // stream limit only lets one client hold more queued sockets; it does not make pages faster.
+  const maxStreams = parseInt(env.WISP_MAX_STREAMS || "256", 10);
+  // Wisp flow control only limits client -> server (upload) packets; downloads are not affected.
+  // Every packet in the window can sit in Worker memory (128 MB per isolate) while the socket
+  // drains, so a window of thousands lets one upload exhaust it. 128 is the Wisp reference default.
+  const BUFFER = Math.max(16, parseInt(env.WISP_BUFFER || "128", 10) || 128);
   const streams = new Map();
   const send = (u8) => { try { server.send(u8); } catch {} };
 
@@ -59,18 +52,36 @@ export function acceptWisp(env, request) {
   function open(id, host, port) {
     let socket;
     try { socket = connect({ hostname: host, port }); } catch { return send(closePkt(id, 0x42)); }
-    const s = { socket, writer: socket.writable.getWriter(), pending: 0, done: 0, chain: Promise.resolve() };
+    const s = {
+      socket,
+      writer: socket.writable.getWriter(),
+      pending: 0,
+      done: 0,
+      chain: Promise.resolve(),
+    };
     streams.set(id, s);
+
+    // Give the client a full window immediately so the first writes don't stall.
+    send(contPkt(id, BUFFER));
+
     socket.opened.catch(() => closeStream(id, 0x42));
+
     (async () => {
       const reader = socket.readable.getReader();
-      for (;;) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        for (let i = 0; i < value.length; i += 65536) send(pkt(T.DATA, id, value.subarray(i, i + 65536)));
+      try {
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          // Slice into CHUNK-sized packets to keep individual WebSocket frames manageable.
+          for (let i = 0; i < value.length; i += CHUNK) {
+            send(pkt(T.DATA, id, value.subarray(i, i + CHUNK)));
+          }
+        }
+        closeStream(id, 0x02);
+      } catch {
+        closeStream(id, 0x03);
       }
-      closeStream(id, 0x02);
-    })().catch(() => closeStream(id, 0x03));
+    })();
   }
 
   server.addEventListener("message", (ev) => {
@@ -92,12 +103,16 @@ export function acceptWisp(env, request) {
       const s = streams.get(id);
       if (!s) return;
       s.pending++;
+      // Serialize writes to respect backpressure while refilling the window aggressively.
       s.chain = s.chain
         .then(() => s.writer.write(body))
         .then(() => {
           s.pending--;
-          // Refill aggressively so the client window stays full under burst media loads.
-          if (++s.done >= BUFFER / 16 || s.pending === 0) { s.done = 0; send(contPkt(id, Math.max(0, BUFFER - s.pending))); }
+          // Top the window up every quarter window, or as soon as everything queued is written.
+          if (++s.done >= (BUFFER >> 2) || s.pending === 0) {
+            s.done = 0;
+            send(contPkt(id, Math.max(0, BUFFER - s.pending)));
+          }
         })
         .catch(() => closeStream(id, 0x03));
     } else if (type === T.CLOSE) {
@@ -109,7 +124,8 @@ export function acceptWisp(env, request) {
   server.addEventListener("close", closeAll);
   server.addEventListener("error", closeAll);
 
-  send(contPkt(0, BUFFER)); // v1 handshake: initial window on stream 0
+  // v1 handshake: initial window on stream 0
+  send(contPkt(0, BUFFER));
 
   // Echo a requested subprotocol, if any, or browsers will reject the upgrade.
   const proto = (request.headers.get("Sec-WebSocket-Protocol") || "").split(",")[0].trim();

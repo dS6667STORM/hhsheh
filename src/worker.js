@@ -1,4 +1,4 @@
-// Holo Browser - Cloudflare Worker
+// HALO Browser - Cloudflare Worker
 // Serves the static frontend (Scramjet runtime + UI) and gates the /wisp/ websocket
 // that Scramjet's transport uses. With WISP_ORIGIN set, /wisp/ is forwarded to that server;
 // otherwise the built-in Worker Wisp server (src/wisp.js) handles it.
@@ -259,9 +259,9 @@ async function handleWisp(request, env) {
     return new Response("Forbidden origin", { status: 403 });
   }
   const ip = clientIp(request);
-  // Default 90/min is enough for normal browsing + a few tabs; public proxy abuse
+  // Default 150/min is enough for normal browsing + warm-up + several tabs; public proxy abuse
   // (mass connect spam) hits this before the stream cap. Operators can raise via secret.
-  const limit = parseInt(env.WISP_RATE_PER_MINUTE || "90", 10);
+  const limit = parseInt(env.WISP_RATE_PER_MINUTE || "150", 10);
   if (rateLimited(ip, limit)) return new Response("Too many requests", { status: 429, headers: { "Retry-After": "60" } });
   if (env.WISP_LIMITER) {
     const { success } = await env.WISP_LIMITER.limit({ key: ip });
