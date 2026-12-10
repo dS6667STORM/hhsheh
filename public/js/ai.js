@@ -1281,6 +1281,17 @@ const DEF=[
  {id:'llm7-code',name:'LLM7 · Codestral',url:L7,model:'codestral-latest',auth:1},
  {id:'poll-get',name:'Pollinations · Plain text (GET)',get:1}];
 HX.keys=L('hx_keys',{});HX.kmodel=L('hx_kmodel',{});
+/* Live no-key model catalogue (LLM7 + Pollinations): fetched from the providers' own lists, cached for a day. */
+HX.cat=L('hx_cat',{t:0,list:[]});if(!HX.cat||!Array.isArray(HX.cat.list))HX.cat={t:0,list:[]};
+async function refreshCatalog(force){
+ if(!force&&HX.cat.list.length&&Date.now()-HX.cat.t<864e5)return HX.cat.list.length;
+ const FM=await import('/js/free-models.js');
+ const get=u=>fetch(u,AbortSignal.timeout?{signal:AbortSignal.timeout(8000)}:{}).then(r=>r.ok?r.json():null).catch(()=>null);
+ const [a,b,c]=await Promise.all([get(FM.LISTS.llm7),get(FM.LISTS.poll),get(FM.LISTS.horde)]);
+ if(!a&&!b)return -1;
+ const list=FM.buildEntries({llm7:FM.modelIds(a),poll:FM.modelIds(b),horde:FM.modelIds(c)},DEF.filter(p=>p.model).map(p=>p.url+'|'+p.model));
+ if(!list.length)return -1;
+ HX.cat={t:Date.now(),list};S('hx_cat',HX.cat);fillSelect();return list.length}
 const KEYED=[
  {id:'k-gemini',kp:'gemini',name:'Google Gemini',url:'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',models:['gemini-2.5-flash','gemini-2.5-flash-lite','gemini-2.0-flash'],link:'https://aistudio.google.com/apikey',pre:/^AIza/},
  {id:'k-groq',kp:'groq',name:'Groq · GPT-OSS 120B',url:'https://api.groq.com/openai/v1/chat/completions',models:['openai/gpt-oss-120b','llama-3.3-70b-versatile'],link:'https://console.groq.com/keys',pre:/^gsk_/},
@@ -1288,7 +1299,7 @@ const KEYED=[
  {id:'k-openrouter',kp:'openrouter',name:'OpenRouter',url:'https://openrouter.ai/api/v1/chat/completions',models:['openrouter/auto'],link:'https://openrouter.ai/keys',pre:/^sk-or-/},
  {id:'k-mistral',kp:'mistral',name:'Mistral',url:'https://api.mistral.ai/v1/chat/completions',models:['mistral-large-latest','mistral-small-latest'],link:'https://console.mistral.ai/api-keys'}];
 const saveReg=()=>S('hx_reg',HX.reg);
-function regList(){const kd=KEYED.filter(k=>HX.keys[k.kp]).map(k=>Object.assign({},k,{models:HX.kmodel[k.kp]?[HX.kmodel[k.kp]]:k.models,model:HX.kmodel[k.kp]||k.models[0]})),all=kd.concat(DEF,HX.reg.custom.map(c=>Object.assign({custom:1},c))),o=HX.reg.order;
+function regList(){const kd=KEYED.filter(k=>HX.keys[k.kp]).map(k=>Object.assign({},k,{models:HX.kmodel[k.kp]?[HX.kmodel[k.kp]]:k.models,model:HX.kmodel[k.kp]||k.models[0]})),all=kd.concat(DEF,(HX.cat&&HX.cat.list)||[],HX.reg.custom.map(c=>Object.assign({custom:1},c))),o=HX.reg.order;
  all.sort((a,b)=>{const i=o.indexOf(a.id),j=o.indexOf(b.id);return (a.kp?-1:i<0?999:i)-(b.kp?-1:j<0?999:j)});
  return all.map(p=>Object.assign(p,{on:!HX.reg.off[p.id]},HX.reg.stat[p.id]||{}))}
 function stat(p,o){HX.reg.stat[p.id]=Object.assign(HX.reg.stat[p.id]||{},o);saveReg()}
@@ -1302,7 +1313,11 @@ function runP(p,pm,common,cb,sig){const t0=performance.now();let first=0;
 const _prov=providers;
 providers=function(thread,pref){
  const pm=payloadMHALO(thread),st=effStyle(),common={messages:pm,temperature:TEMP[st],max_tokens:MAXTOK[st]};
- let list=regList().filter(p=>p.on);if(!list.length)return _prov(thread,pref);
+ const all=regList().filter(p=>p.on);if(!all.length)return _prov(thread,pref);
+ const pick=all.find(p=>p.id===pref),cats=all.filter(p=>p.cat);   // cats arrive best-first
+ let list=all.filter(p=>!p.cat).concat(cats.slice(0,10));        // only the 10 best live models join the race as backups
+ if(st==='think'){const top=cats.filter(p=>p.ok!==0).slice(0,3),ks=list.filter(p=>p.kp&&!top.includes(p)),rs=list.filter(p=>!p.kp&&!top.includes(p));list=ks.concat(top,rs)}   // Think: smartest first, after any keyed model
+ if(pick&&!list.includes(pick))list.push(pick);
  const i=list.findIndex(p=>p.id===pref);if(i>0)list.unshift(list.splice(i,1)[0]);
  else if(pref==='auto'||i<0){const ok=list.filter(p=>p.ok!==0),bad=list.filter(p=>p.ok===0);list=ok.concat(bad)}
  const hasK=list.some(p=>p.kp&&p.ok!==0);
@@ -1377,7 +1392,7 @@ function voiceStart(){if(!SR){toast('Voice needs Chrome, Edge or Safari');return
  rec.onend=()=>{if(HX.voice)setTimeout(()=>{try{rec.start()}catch(x){}},250)};try{rec.start()}catch(e){}}
 function voiceStop(){HX.voice=false;$('hxMic').classList.remove('on');try{rec&&rec.stop()}catch(e){}try{speechSynthesis.cancel()}catch(e){}}
 HX.runP=runP;HX.KEYED=KEYED;HX._t={sys:()=>sysPrompt(),prov:(t,p)=>providers(t,p)};
-Object.assign(HX,{addMem,setTemp,readFileX,chips,webSearch,readPage,regList,saveReg,testProvider,fillSelect,voiceStart,voiceStop,speakText,PERS,DEF,pj});
+Object.assign(HX,{refreshCatalog,addMem,setTemp,readFileX,chips,webSearch,readPage,regList,saveReg,testProvider,fillSelect,voiceStart,voiceStop,speakText,PERS,DEF,pj});
 })();
 
 /* ===== HALO Hub UI ===== */
@@ -1431,6 +1446,10 @@ V.models=B=>{m0(B);const d=document.createElement('div');const has=Object.keys(H
  B.prepend(d);
  d.querySelector('#kS').onclick=()=>{const v=d.querySelector('#kK').value.trim();if(v.length<20){toast('That does not look like a key');return}let k=HX.KEYED.find(x=>x.pre&&x.pre.test(v));if(!k){k=HX.KEYED.find(x=>x.kp==='mistral');if(!/^[A-Za-z0-9]{28,40}$/.test(v)){toast('Key not recognised');return}}
   HX.keys[k.kp]=v;S('hx_keys',HX.keys);HX.fillSelect();$('providerSelect').value='auto';toast(k.name+' key saved. Test it below.');const bar=$('hxKeyBar');if(bar)bar.remove();draw()}};
+const m1=V.models;
+V.models=B=>{m1(B);const n=(HX.cat.list||[]).length,d=document.createElement('div');d.className='hx-row';
+ d.innerHTML='<span>Live model list: '+(n?n+' extra no-key models found':'not loaded yet')+'<br><small>Read from LLM7 and Pollinations. The 10 best join Auto as backups; Think mode tries the 3 smartest first. Pick any of them below with Use first.</small></span><button class="hx-b" id="rfc">Refresh list</button>';
+ B.prepend(d);d.querySelector('#rfc').onclick=async function(){this.textContent='Loading…';this.disabled=true;const k=await HX.refreshCatalog(true).catch(()=>-1);toast(k<0?'Could not reach the model lists. Check your connection.':k+' extra models found');draw()}};
 V.chats=B=>{B.innerHTML='<div class="hx-row"><button class="hx-b '+(HX.temp?'on':'')+'" id="tm">Temporary chat: '+(HX.temp?'on':'off')+'</button><button class="hx-b" id="ea">Export all chats</button></div><div id="cl"></div>';
  $('tm').onclick=()=>{HX.setTemp(!HX.temp);draw()};$('ea').onclick=()=>dl('halo-chats.md',conversations.map(c=>'# '+(c.title||'Chat')+'\n\n'+(c.messages||[]).map(m=>'**'+(m.role==='user'?'You':'HALO')+':** '+textOf(m.content)).join('\n\n')).join('\n\n---\n\n'),'text/markdown');
  const list=conversations.slice().sort((a,b)=>(!!b.pin-!!a.pin)||(a.folder||'').localeCompare(b.folder||'')||(b.t||0)-(a.t||0));let last=null;
@@ -1523,7 +1542,7 @@ document.addEventListener('keydown',e=>{const m=e.ctrlKey||e.metaKey;
  else if(e.altKey&&e.key.toLowerCase()==='w'){e.preventDefault();toggleWeb()}
  else if(e.key==='Escape'){if(back.classList.contains('show'))close();else if(abortCtl)abortCtl.abort()}});
 if(!Object.keys(HX.keys).some(k=>HX.keys[k])&&!L('hx_nobar',0)){const bar=document.createElement('div');bar.id='hxKeyBar';bar.className='hx-keybar';bar.innerHTML='<span>Make HALO ChatGPT-level: paste a free Gemini or Groq key (takes a minute).</span><button class="hx-b" id="kb1">Set up</button><button class="hx-b" id="kb2" aria-label="Dismiss">✕</button>';document.querySelector('main').insertBefore(bar,$('chatWrap'));$('kb1').onclick=()=>open('models');$('kb2').onclick=()=>{S('hx_nobar',1);bar.remove()}}
-HX.fillSelect();speechSynthesis.onvoiceschanged=()=>{if(tab==='persona'&&back.classList.contains('show'))draw()};
+HX.fillSelect();HX.refreshCatalog().catch(()=>{});speechSynthesis.onvoiceschanged=()=>{if(tab==='persona'&&back.classList.contains('show'))draw()};
 })();
 
 /* ===== HALO Brain: router, auto web, plan-then-answer, self-check, rolling summary, memory suggestions ===== */

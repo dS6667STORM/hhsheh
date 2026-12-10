@@ -1,108 +1,27 @@
-// Wallpaper picker, live-wallpaper player and "use my own picture". Loaded only when a wallpaper is
-// set or the Customize panel is opened, so it never slows a plain start.
-import { WALLS, applyWall } from "/js/boot.js";
+// 50 built-in wallpapers for the home page. Each one is a CSS background generated from a small recipe,
+// so there are no image files to download, nothing to break offline, and no layout shift.
+// Pure data + functions (no DOM): unit-tested in test/wallpapers.test.mjs.
 
-const DB = "halo-wallpaper", STORE = "files";
-const idb = () => new Promise((res, rej) => {
-  const r = indexedDB.open(DB, 1);
-  r.onupgradeneeded = () => r.result.createObjectStore(STORE);
-  r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
-});
-const idbGet = async (k) => { const db = await idb(); return new Promise((res) => { const q = db.transaction(STORE).objectStore(STORE).get(k); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); }); };
-const idbPut = async (k, v) => { const db = await idb(); return new Promise((res, rej) => { const t = db.transaction(STORE, "readwrite"); t.objectStore(STORE).put(v, k); t.oncomplete = res; t.onerror = () => rej(t.error); }); };
+// [name, hue A, hue B] : 10 colourways x 5 styles = 50 wallpapers.
+const WAYS = [
+  ["Deep Ocean", 215, 185], ["Midnight", 250, 275], ["Forest", 150, 120], ["Ember", 15, 40],
+  ["Rose", 335, 300], ["Aurora", 165, 270], ["Dusk", 285, 20], ["Glacier", 195, 220],
+  ["Lime", 95, 150], ["Graphite", 220, 230],
+];
+const hsl = (h, s, l, a = 1) => `hsl(${h} ${s}% ${l}% / ${a})`;
 
-let customUrl = "";
-export async function loadCustom(root) {
-  try {
-    const blob = await idbGet("custom");
-    if (!blob) return;
-    if (customUrl) URL.revokeObjectURL(customUrl);
-    customUrl = URL.createObjectURL(blob);
-    root.style.setProperty("--wall-img", `url(${customUrl})`);
-  } catch {}
-}
+// Five looks. Graphite is desaturated so the set includes calm neutrals.
+const STYLES = [
+  ["Glow", (a, b, s) => `radial-gradient(ellipse at 50% 40%, ${hsl(a, s, 26, .85)}, transparent 62%), linear-gradient(135deg, ${hsl(a, s, 6)}, ${hsl(b, s, 12)})`],
+  ["Horizon", (a, b, s) => `linear-gradient(180deg, ${hsl(a, s, 7)} 0%, ${hsl(a, s, 20)} 55%, ${hsl(b, s, 34)} 100%)`],
+  ["Mesh", (a, b, s) => `radial-gradient(at 15% 20%, ${hsl(a, s, 30, .9)}, transparent 45%), radial-gradient(at 85% 25%, ${hsl(b, s, 28, .85)}, transparent 45%), radial-gradient(at 50% 90%, ${hsl((a + b) / 2, s, 22, .9)}, transparent 55%), ${hsl(a, s, 6)}`],
+  ["Beam", (a, b, s) => `linear-gradient(115deg, transparent 30%, ${hsl(b, s, 30, .35)} 48%, transparent 66%), linear-gradient(160deg, ${hsl(a, s, 8)}, ${hsl(a, s, 17)} 60%, ${hsl(b, s, 10)})`],
+  ["Spotlight", (a, b, s) => `radial-gradient(circle at 75% 15%, ${hsl(b, s, 36, .75)}, transparent 38%), radial-gradient(circle at 20% 85%, ${hsl(a, s, 24, .8)}, transparent 46%), linear-gradient(200deg, ${hsl(a, s, 5)}, ${hsl(b, s, 9)})`],
+];
 
-// Shrinks a picked picture to <=1920px JPEG so it stays small and fast.
-async function shrink(file) {
-  const bmp = await createImageBitmap(file);
-  const k = Math.min(1, 1920 / Math.max(bmp.width, bmp.height));
-  const c = document.createElement("canvas");
-  c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
-  c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
-  return new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error("encode failed"))), "image/jpeg", 0.82));
-}
+export const WALLPAPERS = WAYS.flatMap(([way, a, b]) => STYLES.map(([style, make]) => {
+  const sat = way === "Graphite" ? 12 : 70;
+  return { id: `${way}-${style}`.toLowerCase().replace(/\s+/g, "-"), name: `${way} ${style}`, css: make(a, b, sat) };
+}));
 
-/* ---- live wallpaper (muted looping video behind the start page) ---- */
-let vid = null, io = null;
-export function syncVideo(LS) {
-  const w = LS.get("wall", null);
-  const calm = document.documentElement.classList.contains("calm") || matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const saver = navigator.connection && navigator.connection.saveData;
-  const want = w && w.video && !calm && !saver;
-  if (!want) { if (vid) { io && io.disconnect(); vid.remove(); vid = null; } return; }
-  if (vid && vid.dataset.src === w.video) return;
-  if (vid) { io && io.disconnect(); vid.remove(); }
-  const host = document.getElementById("wall");
-  if (!host) return;
-  vid = document.createElement("video");
-  vid.className = "wall-video"; vid.dataset.src = w.video;
-  vid.muted = true; vid.loop = true; vid.autoplay = true; vid.playsInline = true; vid.preload = "auto";
-  for (const a of ["muted", "playsinline", "webkit-playsinline", "disablepictureinpicture"]) vid.setAttribute(a, "");
-  if (w.poster) vid.poster = w.poster;   // the still frame shows instantly; the video fades in once it plays
-  vid.addEventListener("playing", () => vid && vid.classList.add("live"), { once: true });
-  vid.src = w.video;
-  host.insertBefore(vid, host.querySelector(".wall-dim"));
-  vid.play().catch(() => {});
-  // Only play while the start page is on screen (saves battery when a site is open).
-  io = new IntersectionObserver(([e]) => { if (!vid) return; if (e.isIntersecting) vid.play().catch(() => {}); else vid.pause(); });
-  io.observe(host);
-}
-
-export function wallpaperField({ LS, toast }) {
-  const wrap = document.createElement("div"); wrap.className = "field wall-field";
-  const label = document.createElement("label"); label.textContent = "Wallpaper";
-  const grid = document.createElement("div"); grid.className = "wall-grid";
-  const cur = () => LS.get("wall", { id: "none" });
-  const save = (w) => { LS.set("wall", w); applyWall(document.documentElement, w); syncVideo(LS); mark(); };
-  const mark = () => { const id = cur().id; for (const b of grid.children) b.setAttribute("aria-pressed", String(b.dataset.id === id)); };
-
-  const tile = (id, name, bg) => {
-    const b = document.createElement("button"); b.type = "button"; b.className = "wall-tile"; b.dataset.id = id; b.title = name;
-    b.setAttribute("aria-label", name);
-    if (bg) b.style.backgroundImage = bg;
-    const s = document.createElement("span"); s.textContent = name; b.appendChild(s);
-    return b;
-  };
-  for (const w of WALLS) {
-    const b = tile(w.id, w.name, w.thumb ? `url(${w.thumb})` : w.img || "");
-    if (w.id === "none") b.classList.add("none");
-    b.onclick = () => { const o = cur(); save({ id: w.id, img: w.img, video: w.video, poster: w.poster, dim: w.dim ?? 0.25, blur: o.blur || 0 }); };
-    grid.appendChild(b);
-  }
-  const mine = tile("custom", "My picture", "");
-  mine.classList.add("custom");
-  const file = document.createElement("input"); file.type = "file"; file.accept = "image/*"; file.hidden = true;
-  mine.onclick = () => file.click();
-  file.onchange = async () => {
-    const f = file.files && file.files[0]; if (!f) return;
-    try {
-      await idbPut("custom", await shrink(f));
-      const o = cur(); save({ id: "custom", img: "none", dim: o.id === "custom" ? o.dim : 0.25, blur: o.blur || 0 });
-      await loadCustom(document.documentElement);
-      toast("Wallpaper set. It's stored only in this browser.");
-    } catch { toast("That picture couldn't be used. Try a JPG or PNG."); }
-    file.value = "";
-  };
-  grid.appendChild(mine);
-
-  const slider = (text, key, max, step, scale) => {
-    const l = document.createElement("label"); l.className = "wall-slider"; l.append(text + " ");
-    const r = document.createElement("input"); r.type = "range"; r.min = 0; r.max = max; r.step = step;
-    r.value = String((cur()[key] ?? (key === "dim" ? 0.25 : 0)) * scale);
-    r.oninput = () => { const o = cur(); if (o.id === "none") return; save({ ...o, [key]: Number(r.value) / scale }); };
-    l.appendChild(r); return l;
-  };
-  wrap.append(label, grid, slider("Dim", "dim", 80, 1, 100), slider("Blur", "blur", 24, 1, 1), file);
-  mark();
-  return wrap;
-}
+export const wallpaperById = (id) => WALLPAPERS.find((w) => w.id === id) || null;

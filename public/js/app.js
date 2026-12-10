@@ -5,6 +5,9 @@
 
 import { createGamesUI } from "/js/games-ui.js";
 import { prepareHtml, isJsdelivrHtml, parseCommand } from "/js/games-core.js";
+import { startUltraviolet } from "/js/uv-engine.js";
+import { WALLPAPERS, wallpaperById } from "/js/wallpapers.js";
+import { SEARCH, hueOf, letterOf, hostOf, sanitize, toUrl as toUrlFor, withTimeout, validWisp, normWisp } from "/js/util.js";
 
 const BRAND = { logo: "HALO", name: "HALO Browser" };
 
@@ -15,17 +18,11 @@ const LS = {
   set: (k, v) => { try { localStorage.setItem("halo:" + k, JSON.stringify(v)); } catch {} },
 };
 
-const SEARCH = {
-  duckduckgo: "https://html.duckduckgo.com/html/?q=%s",       // no-JS results page: loads far faster through the proxy
-  "duckduckgo-full": "https://duckduckgo.com/?q=%s",           // the full JavaScript site
-  bing: "https://www.bing.com/search?q=%s",
-  brave: "https://search.brave.com/search?q=%s",
-};
 const ACCENTS = { blue: "#70afff", lime: "#b6ff3c", cyan: "#3cd8ff", violet: "#a78bfa", amber: "#ffb43c" };
 const MAX_FAVS = 5;
 
 const state = {
-  settings: { engine: "duckduckgo", accent: "blue", wisp: "auto", icons: true, ...LS.get("settings", {}) },
+  settings: { engine: "duckduckgo", proxy: "scramjet", accent: "blue", wisp: "auto", icons: true, ...LS.get("settings", {}) },
   bookmarks: LS.get("bookmarks", []),
   history: LS.get("history", []),
   favorites: LS.get("favorites", []),
@@ -49,6 +46,32 @@ document.title = BRAND.name;
 $("logo").textContent = BRAND.logo;
 const brandEl = $("brand"); if (brandEl) brandEl.textContent = BRAND.name; // optional: the redesigned page has no #brand
 document.documentElement.dataset.accent = state.settings.accent;
+// Home-page wallpaper: "" (or an id that no longer exists) means the default solid HALO look.
+function applyWallpaper(id) {
+  const el = $("newtab"); if (!el) return;
+  // Clear custom image when switching to a preset / default
+  if (id !== "custom") {
+    try { LS.set("customWall", null); } catch {}
+  }
+  const w = id && id !== "custom" ? wallpaperById(id) : null;
+  if (w) {
+    el.style.setProperty("--wall", w.css);
+    el.dataset.wall = w.id;
+  } else if (id === "custom") {
+    const data = LS.get("customWall", null);
+    if (data) {
+      el.style.setProperty("--wall", `center / cover no-repeat url("${data}")`);
+      el.dataset.wall = "custom";
+    } else {
+      el.style.removeProperty("--wall");
+      delete el.dataset.wall;
+    }
+  } else {
+    el.style.removeProperty("--wall");
+    delete el.dataset.wall;
+  }
+}
+applyWallpaper(state.settings.wallpaper || "");
 
 /* ---------- helpers ---------- */
 function svgIcon(name) {
@@ -58,9 +81,6 @@ function svgIcon(name) {
   s.appendChild(u);
   return s;
 }
-function hueOf(str) { let h = 0; for (const c of str) h = (h * 31 + c.charCodeAt(0)) % 360; return h; }
-function letterOf(str) { return (str || "?").replace(/^www\./, "").charAt(0).toUpperCase(); }
-function hostOf(url) { try { return new URL(url).hostname; } catch { return url; } }
 /* ---------- site logos ---------- */
 // Real favicons instead of letter circles. Order: the page's own icon (loaded through the proxy), then
 // DuckDuckGo's icon service (optional, Customize -> Site logos). Falls back to the letter circle.
@@ -100,21 +120,7 @@ function toast(msg, ms = 3800) {
 }
 
 /* ---------- URL handling (client-side validation) ---------- */
-function toUrl(input) {
-  const v = input.trim();
-  if (!v) return null;
-  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(v)) return sanitize(v);
-  if (/^(localhost|\d{1,3}(\.\d{1,3}){3})(:\d+)?([\/?#].*)?$/i.test(v)) return sanitize("http://" + v);
-  if (/^[^\s]+\.[a-z]{2,}(:\d+)?([\/?#].*)?$/i.test(v)) return sanitize("https://" + v);
-  return (SEARCH[state.settings.engine] || SEARCH.duckduckgo).replace("%s", encodeURIComponent(v));
-}
-function sanitize(u) {
-  try {
-    const url = new URL(u);
-    if (!["http:", "https:"].includes(url.protocol)) return null;
-    return url.toString();
-  } catch { return null; }
-}
+const toUrl = (input) => toUrlFor(input, state.settings.engine);
 
 /* ---------- engine status ---------- */
 function renderStatus() {
@@ -126,21 +132,26 @@ function renderStatus() {
   const wispTxt = wisp === true ? modeTxt : wisp === false ? "Not configured" : wisp === null ? "Unknown" : "Checking…";
   let note = "", noteWarn = false;
 
+  const engName = proxyEngine() === "ultraviolet" ? "Ultraviolet" : "Scramjet";
   if (phase === "ready") {
     if (wisp === false) {
-      cls = ""; pill = "No backend"; chip = "Backend missing"; big = "Engine is ready, but there is no Wisp backend yet";
+      cls = ""; pill = "No backend"; chip = engName; big = "Engine is ready, but there is no Wisp backend yet";
       note = "Pages won't load until a Wisp backend is connected. Add the WISP_ORIGIN secret to your Cloudflare Worker (see README → Setup).";
       noteWarn = true;
     } else {
-      cls = "ok"; pill = "Engine ready"; chip = "Engine ready"; big = "Proxy engine is running";
+      cls = "ok"; pill = "Engine ready"; chip = engName; big = "Proxy engine is running";
     }
-    engineTxt = "Ready";
+    engineTxt = "Ready · " + engName;
   } else if (phase === "error") {
-    cls = "err"; pill = "Engine offline"; chip = "Engine offline"; big = "Proxy engine failed to start";
+    cls = "err"; pill = "Engine offline"; chip = engName; big = "Proxy engine failed to start";
     engineTxt = "Failed"; note = detail;
+  } else {
+    chip = engName;
   }
 
-  for (const id of ["engine-pill", "status-chip"]) $(id).querySelector(".dot").className = "dot " + cls;
+  for (const id of ["engine-pill", "status-chip"]) {
+    const el = $(id); if (el) { const d = el.querySelector(".dot"); if (d) d.className = "dot " + cls; }
+  }
   $("engine-pill-text").textContent = pill;
   $("status-chip-text").textContent = chip;
   $("rep-big").textContent = big;
@@ -155,14 +166,8 @@ function renderStatus() {
 }
 function setEngine(phase, detail = "") { state.engine = { phase, detail }; renderStatus(); }
 
-function withTimeout(promise, ms, msg) {
-  let t;
-  return Promise.race([promise, new Promise((_, rej) => { t = setTimeout(() => rej(new Error(msg)), ms); })])
-    .finally(() => clearTimeout(t));
-}
-
-const validWisp = (u) => /^wss?:\/\/[^\s]+$/i.test(u);
-const normWisp = (u) => (u.endsWith("/") ? u : u + "/");
+// Which proxy engine the user picked in Settings. Anything unknown means Scramjet.
+const proxyEngine = () => (state.settings.proxy === "ultraviolet" ? "ultraviolet" : "scramjet");
 function customWisp() {
   const u = (state.settings.wisp || "").trim();
   return u && u !== "auto" && validWisp(u) ? normWisp(u) : "";
@@ -330,10 +335,13 @@ async function initProxyOnce() {
   try {
     if (!("serviceWorker" in navigator)) throw new Error("This browser blocks service workers (HTTPS is required).");
     step = "Loading proxy files";
-    if (!(window.$scramjetController && window.$scramjetController.Controller))
-      throw new Error("/controller/controller.api.js did not load. Redeploy so the build copies the proxy files into public/.");
-    if (!(window.LibcurlTransport && window.LibcurlTransport.LibcurlClient))
-      throw new Error("/libcurl/index.js did not load. Redeploy so the build copies the proxy files into public/.");
+    const useUv = proxyEngine() === "ultraviolet";
+    if (!useUv) {
+      if (!(window.$scramjetController && window.$scramjetController.Controller))
+        throw new Error("/controller/controller.api.js did not load. Redeploy so the build copies the proxy files into public/.");
+      if (!(window.LibcurlTransport && window.LibcurlTransport.LibcurlClient))
+        throw new Error("/libcurl/index.js did not load. Redeploy so the build copies the proxy files into public/.");
+    }
 
     // Register the service worker and pick the Wisp server at the same time (both used to run one after the other).
     step = "Registering service worker";
@@ -372,13 +380,24 @@ async function initProxyOnce() {
       } else state.wispUsed = customWisp();
       return state.wispUsed || own;
     })();
-    const [sw, wisp] = await Promise.all([swP, wispP]);
-    step = "Creating controller";
-    const { Controller } = window.$scramjetController;
-    const transport = new window.LibcurlTransport.LibcurlClient({ wisp });
-    // Use Scramjet defaults: no Turbo flags or experimental compatibility trade-offs.
-    const controller = new Controller({ serviceworker: sw, transport });
-    await withTimeout(controller.wait(), 15000, "The controller did not respond within 15 seconds.");
+    // Ultraviolet downloads its files and registers its worker while the Wisp server is still being chosen.
+    const uvP = useUv ? startUltraviolet({ wisp: wispP }) : null;
+    if (uvP) uvP.catch(() => {});
+    // uvP is in the list so a missing Ultraviolet file is reported at once, not after the Wisp race finishes.
+    const [sw, wisp] = await Promise.all([swP, wispP, uvP]);
+    let controller;
+    if (useUv) {
+      step = "Starting Ultraviolet";
+      controller = await withTimeout(uvP, 30000, "Ultraviolet did not start within 30 seconds.");
+    } else {
+      step = "Creating controller";
+      const { Controller } = window.$scramjetController;
+      const transport = new window.LibcurlTransport.LibcurlClient({ wisp });
+      // Everything else stays at Scramjet defaults: no Turbo flags or experimental compatibility trade-offs.
+      // sourcemaps is a debugging aid: it makes the rewriter build and ship a map for every script. Off = faster pages.
+      controller = new Controller({ serviceworker: sw, transport, scramjetConfig: { flags: { sourcemaps: false } } });
+      await withTimeout(controller.wait(), 15000, "The controller did not respond within 15 seconds.");
+    }
 
     state.controller = controller;
     state.ready = true;
@@ -563,27 +582,42 @@ function render() {
   if (sideGames) sideGames.classList.toggle("active", !!(tab && tab.games && !tab.frame));
   const sideHome = $("side-home");
   if (sideHome) sideHome.classList.toggle("active", !!(tab && !tab.frame && !tab.games && !tab.movies && !tab.ai));
-  if (document.activeElement !== $("url")) $("url").value = tab && tab.frame ? tab.url : "";
+  const onPage = !!(tab && tab.frame);
+  if (document.activeElement !== $("url")) {
+    const raw = onPage ? (tab.url || "") : "";
+    // Show a clean address (strip proxy prefixes if any leaked)
+    $("url").value = raw;
+  }
+  // Realistic lock / search lead icon
+  const lead = $("url-form")?.querySelector(".lead use");
+  if (lead) {
+    const https = onPage && /^https:/i.test(tab.url || "");
+    lead.setAttribute("href", onPage ? (https ? "#i-lock" : "#i-globe") : "#i-search");
+  }
   $("bookmark").classList.toggle("on", !!(tab && state.bookmarks.some((b) => b.url === tab.url)));
-  $("back").disabled = $("forward").disabled = $("reload").disabled = !(tab && tab.frame);
+  $("back").disabled = $("forward").disabled = $("reload").disabled = !onPage;
+  // Hide home-only chrome while browsing for a cleaner browser feel
+  const homeOnly = !onPage && !(tab && (tab.games || tab.movies || tab.ai));
+  const eng = $("status-chip"); if (eng) eng.style.display = homeOnly ? "" : "none";
+  const cust = $("customize"); if (cust) cust.style.display = homeOnly ? "" : "none";
   renderFavs();
 }
 
 let progTimer;
 function startProgress() {
   const p = $("progress");
-  p.classList.add("on"); p.style.width = "15%";
+  p.classList.add("on"); p.style.width = "18%";
   clearInterval(progTimer);
   progTimer = setInterval(() => {
-    const w = parseFloat(p.style.width);
-    if (w < 85) p.style.width = w + (90 - w) * 0.1 + "%";
-  }, 250);
+    const w = parseFloat(p.style.width) || 0;
+    if (w < 88) p.style.width = (w + (92 - w) * 0.18) + "%";
+  }, 160);
 }
 function endProgress() {
   const p = $("progress");
   clearInterval(progTimer);
   p.style.width = "100%";
-  setTimeout(() => { p.classList.remove("on"); p.style.width = "0"; }, 350);
+  setTimeout(() => { p.classList.remove("on"); p.style.width = "0"; }, 220);
 }
 
 /* ---------- favorites ---------- */
@@ -716,6 +750,33 @@ function openPanel(kind) {
     }
     f2.append(l2, sw); body.appendChild(f2);
 
+    const fw = document.createElement("div"); fw.className = "field";
+    const lw = document.createElement("label"); lw.textContent = "Wallpaper";
+    const walls = document.createElement("div"); walls.className = "walls";
+    const mkWall = (id, name, css) => {
+      const b = document.createElement("button"); b.type = "button"; b.className = "wall"; b.title = name;
+      b.setAttribute("aria-label", name + " wallpaper"); b.dataset.id = id;
+      if (css) b.style.background = css;
+      b.setAttribute("aria-pressed", String((state.settings.wallpaper || "") === id));
+      b.onclick = () => {
+        state.settings.wallpaper = id; LS.set("settings", state.settings); applyWallpaper(id);
+        for (const x of walls.children) x.setAttribute("aria-pressed", String(x === b));
+      };
+      return b;
+    };
+    const curWall = state.settings.wallpaper || "";
+    walls.appendChild(mkWall("", "Default", ""));
+    if (LS.get("customWall", null)) {
+      const cb = mkWall("custom", "Custom upload", "center/cover no-repeat #1a1d28");
+      cb.style.backgroundImage = `url("${LS.get("customWall")}")`;
+      cb.style.backgroundSize = "cover";
+      walls.appendChild(cb);
+    }
+    for (const w of WALLPAPERS) walls.appendChild(mkWall(w.id, w.name, w.css));
+    // Re-sync pressed after all buttons exist
+    for (const x of walls.children) x.setAttribute("aria-pressed", String(x.dataset.id === curWall));
+    fw.append(lw, walls); body.appendChild(fw);
+
     const f2b = document.createElement("div"); f2b.className = "field";
     const l2b = document.createElement("label"); l2b.textContent = "Site logos";
     const cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = state.settings.icons !== false;
@@ -724,6 +785,21 @@ function openPanel(kind) {
     cb.onchange = () => { state.settings.icons = cb.checked; LS.set("settings", state.settings); iconCache.clear(); render(); };
     f2b.append(l2b, cb, cbl); body.appendChild(f2b);
 
+
+    const fe = document.createElement("div"); fe.className = "field";
+    const le = document.createElement("label"); le.textContent = "Proxy engine";
+    const sele = document.createElement("select");
+    for (const [v, label] of [["scramjet", "Scramjet (default)"], ["ultraviolet", "Ultraviolet"]]) {
+      const o = document.createElement("option"); o.value = v; o.textContent = label; o.selected = v === proxyEngine(); sele.appendChild(o);
+    }
+    const ne = document.createElement("small"); ne.style.color = "var(--muted)";
+    ne.textContent = "The engine rewrites pages so they load through the proxy. If a site breaks, try the other one. Open tabs are closed when you switch.";
+    const se = document.createElement("button"); se.className = "btn ghost"; se.textContent = "Save and reload";
+    se.onclick = () => {
+      if (sele.value === proxyEngine()) { toast("Already using " + sele.options[sele.selectedIndex].text + "."); return; }
+      state.settings.proxy = sele.value; LS.set("settings", state.settings); location.reload();
+    };
+    fe.append(le, sele, se, ne); body.appendChild(fe);
 
     const f3 = document.createElement("div"); f3.className = "field";
     const l3 = document.createElement("label"); l3.textContent = "Wisp server";
@@ -834,10 +910,10 @@ $("open-bookmarks").onclick = () => openPanel("bookmarks");
 $("open-history").onclick = () => openPanel("history");
 $("open-settings").onclick = () => openPanel("settings");
 $("open-games").onclick = () => openGames();
-$("home-games").onclick = () => openGames();
 $("home-ai").onclick = () => openAI();
 $("home-library").onclick = () => openGames();
 $("home-links").onclick = () => openPanel("bookmarks");
+$("home-cinema") && ($("home-cinema").onclick = () => openMovies());
 $("customize").onclick = () => openPanel("settings");
 $("panel-close").onclick = () => ($("panel").hidden = true);
 $("fullscreen").onclick = () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.(); };
@@ -851,6 +927,85 @@ $("engine-pill").onclick = () => {
   if (state.engine.phase === "error") { toast("Retrying the proxy engine…"); initProxy().then(() => checkWisp(true)); return; }
   toast($("rep-big").textContent);
 };
+
+/* Floating top-bar + action pills (Lumen-style home) */
+const safeOn = (id, fn) => { const el = $(id); if (el) el.onclick = fn; };
+safeOn("float-home", () => { const t = currentTab(); if (t) resetTab(t); });
+safeOn("float-search", () => $("home-input")?.focus());
+safeOn("float-ai", () => openAI());
+safeOn("float-games", () => openGames());
+safeOn("float-cinema", () => openMovies());
+safeOn("float-bookmarks", () => openPanel("bookmarks"));
+safeOn("float-history", () => openPanel("history"));
+safeOn("float-settings", () => openPanel("settings"));
+safeOn("float-user", () => openPanel("settings"));
+safeOn("home-wallpapers", () => openPanel("settings"));
+safeOn("home-upload", () => {
+  const input = document.createElement("input");
+  input.type = "file"; input.accept = "image/*";
+  input.onchange = () => {
+    const f = input.files?.[0]; if (!f) return;
+    if (f.size > 8 * 1024 * 1024) { toast("Image too large (max 8 MB)"); return; }
+    const r = new FileReader();
+    r.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          // Downscale large images so localStorage stays fast
+          const max = 1920;
+          let w = img.naturalWidth, h = img.naturalHeight;
+          if (w > max || h > max) {
+            const s = max / Math.max(w, h);
+            w = Math.round(w * s); h = Math.round(h * s);
+          }
+          const c = document.createElement("canvas");
+          c.width = w; c.height = h;
+          c.getContext("2d").drawImage(img, 0, 0, w, h);
+          const data = c.toDataURL("image/jpeg", 0.82);
+          LS.set("customWall", data);
+          state.settings.wallpaper = "custom";
+          LS.set("settings", state.settings);
+          applyWallpaper("custom");
+          toast("Custom wallpaper applied");
+        } catch (err) { toast("Could not apply wallpaper"); }
+      };
+      img.onerror = () => toast("Could not read that image");
+      img.src = r.result;
+    };
+    r.readAsDataURL(f);
+  };
+  input.click();
+});
+safeOn("home-aboutblank", () => {
+  const t = currentTab();
+  if (!t || !t.url) { toast("Open a page first, then use About:Blank"); return; }
+  try {
+    const w = window.open("about:blank", "_blank");
+    if (!w) { toast("Popup blocked — allow popups for About:Blank"); return; }
+    w.document.write(`<!doctype html><title>${sanitize(t.title || "HALO")}</title><style>html,body{margin:0;height:100%}iframe{border:0;width:100%;height:100%}</style><iframe src="${sanitize(t.url)}" allowfullscreen></iframe>`);
+    w.document.close();
+  } catch (err) { toast("About:Blank failed: " + err.message); }
+});
+safeOn("home-lowdetail", () => {
+  state.settings.lowDetail = !state.settings.lowDetail;
+  LS.set("settings", state.settings);
+  document.documentElement.dataset.lowdetail = state.settings.lowDetail ? "1" : "0";
+  const lab = $("lowdetail-label");
+  if (lab) lab.textContent = "Low Detail Mode: " + (state.settings.lowDetail ? "On" : "Off");
+  toast(state.settings.lowDetail ? "Low detail mode on — lighter effects" : "Low detail mode off");
+});
+// Restore low-detail + custom wallpaper on load
+if (state.settings.lowDetail) {
+  document.documentElement.dataset.lowdetail = "1";
+  const lab = $("lowdetail-label"); if (lab) lab.textContent = "Low Detail Mode: On";
+}
+if (state.settings.wallpaper === "custom" || (!state.settings.wallpaper && LS.get("customWall", null))) {
+  if (state.settings.wallpaper !== "custom") {
+    state.settings.wallpaper = "custom";
+    LS.set("settings", state.settings);
+  }
+  applyWallpaper("custom");
+}
 document.addEventListener("keydown", (e) => {
   const mod = e.ctrlKey || e.metaKey;
   if (mod && e.key === "t") { e.preventDefault(); newTab(); }
@@ -869,17 +1024,17 @@ function presenceId() {
   return id;
 }
 function formatOnline(n, full) {
-  if (full) return (n != null ? n.toLocaleString() : "10,000") + " online · full";
-  if (n == null || n < 1) return "1 online";
-  return n === 1 ? "1 online" : n.toLocaleString() + " online";
+  if (full) return "Users online: " + (n != null ? n.toLocaleString() : "10,000") + " · full";
+  if (n == null || n < 1) return "Users online: 1";
+  return "Users online: " + n.toLocaleString();
 }
 function showOnline(n, full) {
   state.online = n;
   state.onlineFull = !!full;
   const text = formatOnline(n, full);
-  for (const id of ["online-chip-text", "online-pill-text"]) {
-    const el = $(id); if (el) el.textContent = text;
-  }
+  const short = n == null || n < 1 ? "1 online" : (n === 1 ? "1 online" : n.toLocaleString() + " online");
+  const chip = $("online-chip-text"); if (chip) chip.textContent = text;
+  const pill = $("online-pill-text"); if (pill) pill.textContent = short;
   const rep = $("rep-online");
   if (rep) rep.textContent = n == null ? "—" : (full ? n.toLocaleString() + " / 10,000 (full)" : n.toLocaleString() + " / 10,000");
   for (const id of ["online-chip", "online-pill"]) {
