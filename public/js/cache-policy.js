@@ -17,6 +17,7 @@
   function isStorable(req, res, maxBytes) {
     if (!res || res.status !== 200 || res.type === "opaque") return false;
     if (neverCache(req)) return false;
+    if (res.headers.has("set-cookie")) return false; // a response that sets cookies is per-visitor
     const cc = res.headers.get("cache-control") || "";
     if (/\b(?:no-store|no-cache|private)\b/i.test(cc) || /\bmax-age=0\b/i.test(cc)) return false;
     const vary = (res.headers.get("vary") || "").toLowerCase();

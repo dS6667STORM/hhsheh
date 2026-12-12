@@ -19,7 +19,7 @@ export function decodeCatalog(cat) {
     if (alts) for (let i = 0; i + 2 < alts.length; i += 3) copies.push({ url: prefixes[alts[i + 1]] + alts[i + 2], source: sources[alts[i]] });
     return {
       ...entry(id, name, sources[s], genres[gi] || "", copies.map((c) => c.source)),
-      image: safeImage(image), copyCount: copies.length, copies,
+      image: safeImage(image), hasArt: !!safeImage(image), copyCount: copies.length, copies,
     };
   });
 }
@@ -36,9 +36,10 @@ function entry(id, name, source, genre, all) {
 // k*shardSize .. (k+1)*shardSize-1 are fetched only when one of those tiles is shown or opened.
 export function decodeIndex(idx) {
   const { sources, genres, games } = idx;
-  return games.map(([name, s, gi, alts], id) => {
+  return games.map(([name, s, gi, alts, art], id) => {
     const all = [sources[s], ...(alts || []).map((a) => sources[a])];
-    return { ...entry(id, name, sources[s], genres[gi] || "", all), image: "", copyCount: all.length, copies: null };
+    // art (5th field) = 1 when the catalogue has a cover image for this game, so browsing can show those first.
+    return { ...entry(id, name, sources[s], genres[gi] || "", all), image: "", hasArt: !!art, copyCount: all.length, copies: null };
   });
 }
 
@@ -53,7 +54,7 @@ export function applyShard(list, k, shard, shardSize, sources) {
     if (!g) return;
     const copies = [{ url: prefixes[p] + suffix, source: g.source }];
     if (alts) for (let i = 0; i + 2 < alts.length; i += 3) copies.push({ url: prefixes[alts[i + 1]] + alts[i + 2], source: sources[alts[i]] });
-    g.copies = copies; g.copyCount = copies.length; g.image = safeImage(image); n++;
+    g.copies = copies; g.copyCount = copies.length; g.image = safeImage(image); g.hasArt = !!g.image; n++;
   });
   return n;
 }
@@ -77,6 +78,19 @@ export function searchGames(list, { q = "", source = "", genre = "", only = null
   }
   scored.sort((a, b) => a[0] - b[0] || a[1].id - b[1].id);
   return scored.map((x) => x[1]);
+}
+
+// Display order for the library when nothing is typed.
+//   "popular" (default): games with real cover art first, then games hosted by several collections, curated (genre-tagged) ones next, real titles
+//                        before one-character / symbol-only entries. Ties keep A-Z order.
+//   "az": A-Z, with titles that start with a letter ahead of numbers and symbols.
+// Searching keeps its own relevance order; this is only for browsing.
+const startsWithLetter = (n) => /^[a-z]/i.test(String(n).trim());
+export function sortGames(list, how = "popular") {
+  const out = list.slice();
+  if (how === "az") return out.sort((a, b) => startsWithLetter(b.name) - startsWithLetter(a.name) || a.id - b.id);
+  const score = (g) => (g.hasArt ? 24 : 0) + (g.copyCount || 1) * 10 + (g.genre ? 6 : 0) + (startsWithLetter(g.name) ? 4 : 0) - (g.norm.length < 3 ? 12 : 0);
+  return out.sort((a, b) => score(b) - score(a) || a.id - b.id);
 }
 
 // jsDelivr may serve .html files as plain text. If a game page arrives that way, the app re-writes it as a real

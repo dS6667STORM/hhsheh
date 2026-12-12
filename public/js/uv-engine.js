@@ -69,5 +69,10 @@ export async function startUltraviolet({ wisp, timeout = 15000 }) {
 
   const connection = new window.BareMux.BareMuxConnection("/baremux/worker.js");
   await connection.setTransport("/libcurl/index.mjs", [{ wisp: await wisp }]);
-  return { engine: "ultraviolet", createFrame: (iframe) => makeUvFrame(iframe, cfg) };
+  return {
+    engine: "ultraviolet",
+    createFrame: (iframe) => makeUvFrame(iframe, cfg),
+    // Move to another Wisp server while the worker keeps running (used by the automatic backend fallback).
+    setWisp: (url) => connection.setTransport("/libcurl/index.mjs", [{ wisp: url }]),
+  };
 }

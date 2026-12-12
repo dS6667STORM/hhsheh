@@ -5,7 +5,11 @@
 
 import { createGamesUI } from "/js/games-ui.js";
 import { prepareHtml, isJsdelivrHtml, parseCommand } from "/js/games-core.js";
+import { openSettings, applyPrefs } from "/js/settings-ui.js";
 import { startUltraviolet } from "/js/uv-engine.js";
+import { explainFailure, createFailover } from "/js/proxy-health.js";
+import { isolateEngines, swUrl } from "/js/sw-isolation.js";
+import { loadEngineFiles, shouldDeferEngine } from "/js/engine-loader.js";
 import { WALLPAPERS, wallpaperById } from "/js/wallpapers.js";
 import { SEARCH, hueOf, letterOf, hostOf, sanitize, toUrl as toUrlFor, withTimeout, validWisp, normWisp } from "/js/util.js";
 
@@ -18,11 +22,11 @@ const LS = {
   set: (k, v) => { try { localStorage.setItem("halo:" + k, JSON.stringify(v)); } catch {} },
 };
 
-const ACCENTS = { blue: "#70afff", lime: "#b6ff3c", cyan: "#3cd8ff", violet: "#a78bfa", amber: "#ffb43c" };
+const ACCENTS = { gold: "#e6c27a", blue: "#70afff", lime: "#b6ff3c", cyan: "#3cd8ff", violet: "#a78bfa", amber: "#ffb43c" };
 const MAX_FAVS = 5;
 
 const state = {
-  settings: { engine: "duckduckgo", proxy: "scramjet", accent: "blue", wisp: "auto", icons: true, ...LS.get("settings", {}) },
+  settings: { engine: "duckduckgo", proxy: "scramjet", accent: "gold", wisp: "auto", icons: true, ...LS.get("settings", {}) },
   bookmarks: LS.get("bookmarks", []),
   history: LS.get("history", []),
   favorites: LS.get("favorites", []),
@@ -40,6 +44,11 @@ let tabSeq = 0;
 if (LS.get("settingsVer", 0) < 2) {
   if (!state.settings.wisp) state.settings.wisp = "auto";
   LS.set("settings", state.settings); LS.set("settingsVer", 2);
+}
+// v3: the emerald & gold home look uses the gold accent; move everyone to it once.
+if (LS.get("settingsVer", 0) < 3) {
+  state.settings.accent = "gold";
+  LS.set("settings", state.settings); LS.set("settingsVer", 3);
 }
 
 document.title = BRAND.name;
@@ -82,30 +91,47 @@ function svgIcon(name) {
   return s;
 }
 /* ---------- site logos ---------- */
-// Real favicons instead of letter circles. Order: the page's own icon (loaded through the proxy), then
-// DuckDuckGo's icon service (optional, Customize -> Site logos). Falls back to the letter circle.
+// Real favicons instead of letter circles.
+// Order: page's own icon → DuckDuckGo → Google s2 → direct /favicon.ico.
+// Extra sources help on mobile where one CDN is often blocked or slow.
 const iconCache = new Map(); // host -> working src, or false
 function makeLogo(el, host, pageIcon) {
-  const h = (host || "").replace(/^www\./, "");
+  const h = (host || "").replace(/^www\./, "").toLowerCase();
   el.textContent = letterOf(h);
   el.style.background = `hsl(${hueOf(h)} 70% 68%)`;
+  el.classList.remove("has-icon");
+  if (!h) return;
   const cands = [];
-  if (pageIcon) cands.push(pageIcon);
-  if (state.settings.icons && h) cands.push(`https://icons.duckduckgo.com/ip3/${h}.ico`);
+  if (pageIcon && typeof pageIcon === "string" && pageIcon.startsWith("http")) cands.push(pageIcon);
+  if (state.settings.icons !== false) {
+    cands.push(`https://icons.duckduckgo.com/ip3/${h}.ico`);
+    cands.push(`https://www.google.com/s2/favicons?domain=${encodeURIComponent(h)}&sz=64`);
+    cands.push(`https://${h}/favicon.ico`);
+  }
   const cached = iconCache.get(h);
   if (cached === false) return;
   if (cached) { cands.length = 0; cands.push(cached); }
+  let attempts = 0;
   const tryNext = () => {
+    if (attempts++ > 6) { iconCache.set(h, false); return; }
     const src = cands.shift();
     if (!src) { iconCache.set(h, false); return; }
     const img = new Image();
-    img.alt = ""; img.decoding = "async"; img.referrerPolicy = "no-referrer";
+    img.alt = "";
+    img.decoding = "async";
+    img.referrerPolicy = "no-referrer";
+    img.crossOrigin = "anonymous";
+    const timeout = setTimeout(() => { img.src = ""; tryNext(); }, 3500); // don't hang on mobile
     img.onload = () => {
+      clearTimeout(timeout);
       if (img.naturalWidth < 2) return tryNext();
       iconCache.set(h, src);
-      el.textContent = ""; el.style.background = "transparent"; el.classList.add("has-icon"); el.appendChild(img);
+      el.textContent = "";
+      el.style.background = "transparent";
+      el.classList.add("has-icon");
+      el.appendChild(img);
     };
-    img.onerror = tryNext;
+    img.onerror = () => { clearTimeout(timeout); tryNext(); };
     img.src = src;
   };
   tryNext();
@@ -142,6 +168,8 @@ function renderStatus() {
       cls = "ok"; pill = "Engine ready"; chip = engName; big = "Proxy engine is running";
     }
     engineTxt = "Ready · " + engName;
+  } else if (phase === "idle") {
+    pill = "Standby"; chip = engName; big = "The proxy starts when you open a page"; engineTxt = "Standby · " + engName;
   } else if (phase === "error") {
     cls = "err"; pill = "Engine offline"; chip = engName; big = "Proxy engine failed to start";
     engineTxt = "Failed"; note = detail;
@@ -149,7 +177,8 @@ function renderStatus() {
     chip = engName;
   }
 
-  for (const id of ["engine-pill", "status-chip"]) {
+  const sideEngText = $("side-engine-text"); if (sideEngText) sideEngText.textContent = engName;
+  for (const id of ["engine-pill", "status-chip", "side-engine"]) {
     const el = $(id); if (el) { const d = el.querySelector(".dot"); if (d) d.className = "dot " + cls; }
   }
   $("engine-pill-text").textContent = pill;
@@ -200,6 +229,40 @@ function probeWisp(url, ms = 6000, cancel) {
 // Server choice lives in wisp-picker.js: staged probing (not every listed server at once), remembered
 // measurements, and a winner that only changes when another server is clearly faster.
 const picker = window.HaloWispPicker.create({ store: LS, probe: probeWisp });
+const ownWisp = () => (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/wisp/";
+// Moves the running engine onto another Wisp server without rebuilding it, so open tabs keep their cookies.
+async function applyWisp(url) {
+  if (proxyEngine() === "ultraviolet") await state.controller.setWisp(url);
+  else { state.transport.wisp = url; await state.transport.init(); }
+  state.wispUsed = url === ownWisp() ? "" : url;
+  state.wisp = { configured: true, mode: "custom", host: hostOf(url) };
+  renderStatus();
+}
+const failover = createFailover({
+  picker, store: LS, own: "",
+  enabled: () => state.ready && state.settings.wisp === "auto" && state.wispList.length > 0,
+  getList: () => state.wispList,
+  getCurrent: () => state.wispUsed || ownWisp(),
+  apply: applyWisp,
+  notify: (t) => toast(t),
+});
+// Failure banner over the page area: says what went wrong in plain words and offers a way out.
+function showFailure(tab, kind, detail) {
+  const box = $("proxy-fail"); if (!box) return;
+  const f = explainFailure(kind, detail);
+  $("pf-title").textContent = f.title; $("pf-hint").textContent = f.hint;
+  $("pf-switch").hidden = state.settings.wisp !== "auto" || !state.wispList.length;
+  box.dataset.tab = tab ? tab.id : "";
+  box.hidden = false;
+}
+function hideFailure() { const b = $("proxy-fail"); if (b) b.hidden = true; }
+async function recoverTab(tab) {
+  hideFailure();
+  const r = await failover.run("backend");
+  if (r === "switched" && tab && tab.frame) { try { tab.loading = true; startProgress(); tab.frame.reload(); } catch {} }
+  else if (r !== "switched") showFailure(tab, "nobackend");
+}
+
 
 // /healthz is fetched once and shared by startup (is your own backend configured?) and the connection report.
 let healthzP = null;
@@ -231,6 +294,7 @@ function warmHosts() {
   add("https://fonts.googleapis.com/");
   add("https://play.google.com/");
   add("https://icons.duckduckgo.com/");
+  add("https://www.google.com/s2/");
   add((SEARCH[state.settings.engine] || SEARCH.duckduckgo).replace("%s", ""));
   state.favorites.forEach((f) => add(f.url));
   const count = {};
@@ -288,7 +352,8 @@ async function softReconnect(force = false) {
     setEngine("starting", "Reconnecting…");
     await initProxy();
   } else {
-    toast("Connection to the proxy server dropped. Reload a tab or open Connection report to recover.");
+    showFailure(currentTab(), "backend");
+    failover.run("backend");
   }
   } finally {
     reconnecting = false;
@@ -315,6 +380,17 @@ window.addEventListener("online", () => {
   }
 });
 
+// A new service worker taking over mid-session forgets this page's controller. With no pages open it is safe
+// to reload at once; otherwise ask, so nobody loses a page they are looking at.
+{
+  const hadController = "serviceWorker" in navigator && Boolean(navigator.serviceWorker.controller);
+  let reloaded = false;
+  if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (!hadController || reloaded || proxyEngine() === "ultraviolet") return;
+    if (!state.tabs.some((tab) => tab.frame)) { reloaded = true; location.reload(); }
+    else toast("HALO was updated. Reload this page to finish updating.");
+  });
+}
 // A failed start (flaky network, service worker still installing) is retried twice before the error is shown.
 let initPromise = null;
 function initProxy() {
@@ -336,6 +412,7 @@ async function initProxyOnce() {
     if (!("serviceWorker" in navigator)) throw new Error("This browser blocks service workers (HTTPS is required).");
     step = "Loading proxy files";
     const useUv = proxyEngine() === "ultraviolet";
+    await loadEngineFiles(useUv ? "ultraviolet" : "scramjet");   // fetched now, not at page load
     if (!useUv) {
       if (!(window.$scramjetController && window.$scramjetController.Controller))
         throw new Error("/controller/controller.api.js did not load. Redeploy so the build copies the proxy files into public/.");
@@ -345,8 +422,13 @@ async function initProxyOnce() {
 
     // Register the service worker and pick the Wisp server at the same time (both used to run one after the other).
     step = "Registering service worker";
-    const swP = (async () => {
-      const reg = await navigator.serviceWorker.register("/sw.js", { scope: "/" });
+    // Only the chosen engine's worker may exist: remove the other one and any outdated asset caches first.
+    const isoP = isolateEngines(useUv ? "ultraviolet" : "scramjet"); // runs alongside the Wisp pick
+    const swP = useUv ? Promise.resolve(null) : (async () => {
+      // updateViaCache "none": the browser must re-check /sw.js and the scripts it imports on every update check,
+      // otherwise a stale cached controller.sw.js could pair with a newer controller.api.js after a deploy.
+      await isoP;
+      const reg = await navigator.serviceWorker.register(swUrl(), { scope: "/", updateViaCache: "none" });
       await withTimeout(navigator.serviceWorker.ready, 15000, "The service worker never became active.");
       return navigator.serviceWorker.controller || reg.active;
     })();
@@ -393,6 +475,7 @@ async function initProxyOnce() {
       step = "Creating controller";
       const { Controller } = window.$scramjetController;
       const transport = new window.LibcurlTransport.LibcurlClient({ wisp });
+      state.transport = transport;
       // Everything else stays at Scramjet defaults: no Turbo flags or experimental compatibility trade-offs.
       // sourcemaps is a debugging aid: it makes the rewriter build and ship a map for every script. Off = faster pages.
       controller = new Controller({ serviceworker: sw, transport, scramjetConfig: { flags: { sourcemaps: false } } });
@@ -430,7 +513,7 @@ function makeIframe(id) {
 }
 function newTab(url) {
   const id = ++tabSeq;
-  const tab = { id, iframe: makeIframe(id), title: "New Tab", url: "", frame: null, loading: false, icon: "", games: false, movies: false };
+  const tab = { id, iframe: makeIframe(id), title: "New tab", url: "", frame: null, loading: false, icon: "", games: false, movies: false };
   state.tabs.push(tab);
   activate(id);
   if (url) navigate(tab, url);
@@ -455,7 +538,7 @@ function resetTab(tab) {
   const fresh = makeIframe(tab.id);
   tab.iframe.remove();
   tab.iframe = fresh;
-  tab.frame = null; tab.url = ""; tab.title = "New Tab"; tab.loading = false; tab.icon = ""; tab.games = false; tab.movies = false; tab.ai = false;
+  tab.frame = null; tab.url = ""; tab.title = "New tab"; tab.loading = false; tab.icon = ""; tab.games = false; tab.movies = false; tab.ai = false; tab.chat = false;
   fresh.classList.toggle("active", tab.id === state.active);
   endProgress();
   render();
@@ -479,10 +562,14 @@ function navigate(tab, input, title) {
   let url = toUrl(input);
   if (!url) { toast("That address isn't valid. Only http and https are supported."); return; }
   url = normalizeNavUrl(url);
+  if (!state.ready && state.engine.phase === "idle") {
+    toast("Starting the proxy…");
+    startEngine().then(() => { if (state.ready) navigate(tab, input, title); });
+    return;
+  }
   if (!state.ready) {
-    toast(state.engine.phase === "starting"
-      ? "The engine is still starting. Try again in a moment."
-      : "The proxy engine is offline. Open the connection report for details.");
+    if (state.engine.phase === "starting") toast("The engine is still starting. Try again in a moment.");
+    else showFailure(tab, navigator.onLine === false ? "offline" : "engine", state.engine.detail);
     return;
   }
   try {
@@ -490,7 +577,7 @@ function navigate(tab, input, title) {
       tab.frame = state.controller.createFrame(tab.iframe);
       tab.iframe.addEventListener("load", () => onFrameLoad(tab));
     }
-    tab.games = false; tab.movies = false; tab.ai = false; tab.rewrote = false;
+    tab.games = false; tab.movies = false; tab.ai = false; tab.chat = false; tab.rewrote = false;
     tab.loading = true;
     tab.url = url;
     tab.title = title || hostOf(url);
@@ -498,7 +585,14 @@ function navigate(tab, input, title) {
     startProgress();
     // Watchdog: a page that never finishes must not leave the tab spinning forever.
     clearTimeout(tab.watchdog);
-    tab.watchdog = setTimeout(() => { if (tab.loading) { tab.loading = false; endProgress(); render(); toast("This page is taking too long. Try reloading it."); } }, 45000);
+    tab.watchdog = setTimeout(async () => {
+      if (!tab.loading) return;
+      tab.loading = false; endProgress(); render();
+      // Is the proxy server itself still answering? If not, switch backend; if it is, the site is the slow part.
+      const alive = await probeWisp(state.wispUsed || ownWisp(), 4500);
+      if (alive === null && navigator.onLine !== false) { showFailure(tab, "backend"); recoverTab(tab); }
+      else showFailure(tab, navigator.onLine === false ? "offline" : "timeout");
+    }, 30000);
     tab.frame.go(url);
   } catch (err) {
     console.error(err);
@@ -507,13 +601,41 @@ function navigate(tab, input, title) {
   }
 }
 
+function isSaneUrl(s) {
+  if (!s || typeof s !== "string") return false;
+  s = s.trim();
+  // Reject obvious truncations the proxy sometimes returns ("https://m", "https://du", "YouTube.")
+  if (s.length < 12) return false;
+  if (!/^https?:\/\//i.test(s)) return false;
+  try {
+    const u = new URL(s);
+    // Need a real hostname with a dot (or localhost)
+    if (!u.hostname || (u.hostname !== "localhost" && !u.hostname.includes("."))) return false;
+    // Single-letter or 1–2 char host labels are almost always broken rewrites
+    const parts = u.hostname.split(".");
+    if (parts.some((p) => p.length <= 1) && parts.length < 3) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
 function realUrl(tab) {
-  try { const u = tab.frame && tab.frame.url; return u ? String(u) : tab.url; } catch { return tab.url; }
+  // Prefer the URL we actually navigated to. Scramjet/UV sometimes report a truncated
+  // or internal location ("https://m", "https://du") which poisons the address bar
+  // and history. Only trust the frame when it returns a complete, sane URL.
+  try {
+    const fromFrame = tab.frame && tab.frame.url ? String(tab.frame.url) : "";
+    if (isSaneUrl(fromFrame)) return fromFrame;
+  } catch {}
+  return tab.url || "";
 }
 function onFrameLoad(tab) {
   clearTimeout(tab.watchdog);
+  if ($("proxy-fail") && $("proxy-fail").dataset.tab === tab.id) hideFailure();
   tab.loading = false;
-  tab.url = realUrl(tab);
+  const reported = realUrl(tab);
+  // Only overwrite the known-good navigation URL when the frame gives us something better
+  if (isSaneUrl(reported)) tab.url = reported;
   try {
     const doc = tab.iframe.contentDocument;
     // jsDelivr can serve game .html files as text/plain, which would show the source code instead of the game.
@@ -570,7 +692,10 @@ function render() {
     bar.appendChild(el);
   }
   const tab = currentTab();
-  $("newtab").classList.toggle("hidden", !!(tab && (tab.frame || tab.games || tab.movies || tab.ai)));
+  $("newtab").classList.toggle("hidden", !!(tab && (tab.frame || tab.games || tab.movies || tab.ai || tab.chat)));
+  $("chat").classList.toggle("hidden", !(tab && tab.chat && !tab.frame));
+  $("side-chat").classList.toggle("active", !!(tab && tab.chat && !tab.frame));
+  postChat({ visible: !!(tab && tab.chat && !tab.frame) });
   $("ai").classList.toggle("hidden", !(tab && tab.ai && !tab.frame));
   $("side-ai").classList.toggle("active", !!(tab && tab.ai && !tab.frame));
   $("open-ai").classList.toggle("on", !!(tab && tab.ai && !tab.frame));
@@ -581,11 +706,12 @@ function render() {
   const sideGames = $("side-games");
   if (sideGames) sideGames.classList.toggle("active", !!(tab && tab.games && !tab.frame));
   const sideHome = $("side-home");
-  if (sideHome) sideHome.classList.toggle("active", !!(tab && !tab.frame && !tab.games && !tab.movies && !tab.ai));
+  if (sideHome) sideHome.classList.toggle("active", !!(tab && !tab.frame && !tab.games && !tab.movies && !tab.ai && !tab.chat));
   const onPage = !!(tab && tab.frame);
   if (document.activeElement !== $("url")) {
-    const raw = onPage ? (tab.url || "") : "";
-    // Show a clean address (strip proxy prefixes if any leaked)
+    let raw = onPage ? (tab.url || "") : "";
+    // Never put truncated proxy garbage in the omnibox
+    if (raw && !isSaneUrl(raw)) raw = "";
     $("url").value = raw;
   }
   // Realistic lock / search lead icon
@@ -597,7 +723,9 @@ function render() {
   $("bookmark").classList.toggle("on", !!(tab && state.bookmarks.some((b) => b.url === tab.url)));
   $("back").disabled = $("forward").disabled = $("reload").disabled = !onPage;
   // Hide home-only chrome while browsing for a cleaner browser feel
-  const homeOnly = !onPage && !(tab && (tab.games || tab.movies || tab.ai));
+  const homeOnly = !onPage && !(tab && (tab.games || tab.movies || tab.ai || tab.chat));
+  document.body.classList.toggle("is-home", homeOnly);
+  document.body.classList.toggle("is-browsing", onPage);
   const eng = $("status-chip"); if (eng) eng.style.display = homeOnly ? "" : "none";
   const cust = $("customize"); if (cust) cust.style.display = homeOnly ? "" : "none";
   renderFavs();
@@ -698,6 +826,11 @@ function toggleBookmark() {
 }
 
 function openPanel(kind) {
+  if (kind === "settings") {
+    $("panel").hidden = true;
+    return openSettings({ applyPrefs, state, LS, SEARCH, ACCENTS, WALLPAPERS, applyWallpaper, proxyEngine, hostOf, probeWisp, validWisp, toast, iconCache, render,
+      toggleLowDetail: () => $("home-lowdetail").click(), aboutBlank: () => $("home-aboutblank").click(), uploadPicture: () => $("home-upload").click() });
+  }
   const panel = $("panel"), body = $("panel-body");
   $("panel-title").textContent = { bookmarks: "Bookmarks", history: "History", settings: "Customize" }[kind];
   body.textContent = "";
@@ -851,7 +984,7 @@ function openMovies() {
   // as a plain iframe. Sending it through the proxy would only add a Wisp round trip to every API call.
   let tab = currentTab();
   if (!tab || tab.frame) tab = newTab();
-  tab.games = false; tab.movies = true; tab.ai = false; tab.title = "Cinema";
+  tab.games = false; tab.movies = true; tab.ai = false; tab.chat = false; tab.title = "Cinema";
   const cf = $("cinema-frame");
   if (!cf.getAttribute("src")) cf.src = "/cinema.html";
   render();
@@ -859,14 +992,40 @@ function openMovies() {
 function openAI() {
   let tab = currentTab();
   if (!tab || tab.frame) tab = newTab();
-  tab.games = false; tab.movies = false; tab.ai = true; tab.title = "HALO AI";
+  tab.games = false; tab.movies = false; tab.ai = true; tab.chat = false; tab.title = "HALO AI";
   const f = $("ai-frame"); if (!f.getAttribute("src")) f.src = "/ai.html";   // loaded once, then kept alive
   render();
 }
+function postChat(msg) { try { $("chat-frame").contentWindow?.postMessage({ halo: true, ...msg }, location.origin); } catch {} }
+function openChat(channel) {
+  // HALO Chat is our own same-origin page (live room over /api/chat), so it loads as a plain iframe and stays alive in the background.
+  let tab = currentTab();
+  if (!tab || tab.frame) tab = newTab();
+  tab.games = false; tab.movies = false; tab.ai = false; tab.chat = true; tab.title = "HALO Chat";
+  const f = $("chat-frame"); if (!f.getAttribute("src")) f.src = "/chat.html";
+  render();
+  if (channel) postChat({ channel });
+}
+// Messages from the chat page: taskbar / rail navigation and the unread badge.
+window.addEventListener("message", (e) => {
+  if (e.origin !== location.origin || e.source !== $("chat-frame").contentWindow || !e.data?.halo) return;
+  const d = e.data;
+  if ("chatUnread" in d) { const b = $("chat-badge"); b.hidden = !d.chatUnread; b.classList.toggle("hot", !!d.mention); b.textContent = d.chatUnread > 99 ? "99+" : String(d.chatUnread); }
+  if (!d.go) return;
+  const t = currentTab();
+  if (d.go === "home" || d.go === "newtab") { if (d.go === "newtab") newTab(); else if (t) resetTab(t); }
+  else if (d.go === "ai") openAI();
+  else if (d.go === "games") openGames();
+  else if (d.go === "cinema") openMovies();
+  else if (d.go === "bookmarks") openPanel("bookmarks");
+  else if (d.go === "settings") openPanel("settings");
+  else if (d.go === "url" && typeof d.url === "string" && /^https?:\/\//i.test(d.url)) navigate(newTab(), d.url);
+  else if (d.go === "search" && typeof d.q === "string") navigate(newTab(), d.q.slice(0, 500));
+});
 function openGames(query) {
   let tab = currentTab();
   if (!tab || tab.frame) tab = newTab();   // keep the page or game that is running in its own tab
-  tab.games = true; tab.movies = false; tab.ai = false; tab.title = "Games";
+  tab.games = true; tab.movies = false; tab.ai = false; tab.chat = false; tab.title = "Games";
   render();
   games.show(typeof query === "string" ? query : undefined);
 }
@@ -878,7 +1037,8 @@ function runCommand(input) {
   if (cmd.name === "games") openGames(cmd.arg);
   else if (cmd.name === "movies" || cmd.name === "cinema") openMovies();
   else if (cmd.name === "ai") openAI();
-  else toast("Unknown command. Try halo//games, halo//movies or halo//ai");
+  else if (cmd.name === "chat") openChat();
+  else toast("Unknown command. Try halo//games, halo//movies, halo//ai or halo//chat");
   return true;
 }
 
@@ -894,9 +1054,23 @@ $("side-bookmarks").onclick = () => openPanel("bookmarks");
 $("side-history").onclick = () => openPanel("history");
 $("side-settings").onclick = () => openPanel("settings");
 $("side-privacy").onclick = () => openPanel("settings");
+// Links for the Music and Discord sidebar items. Put your own server invite in DISCORD_URL.
+const MUSIC_URL = "https://music.youtube.com";
+const DISCORD_URL = "https://discord.com/app";
+$("side-chat").onclick = () => openChat();
+$("side-music").onclick = () => navigate(currentTab(), MUSIC_URL);
+$("side-discord").onclick = () => navigate(currentTab(), DISCORD_URL);
+$("side-engine").onclick = () => {
+  const t = currentTab();
+  if (t && (t.frame || t.games || t.movies || t.ai || t.chat)) resetTab(t);
+  const open = $("report-toggle").getAttribute("aria-expanded") !== "true";
+  $("report-toggle").setAttribute("aria-expanded", String(open));
+  $("report-body").hidden = !open;
+  if (open) setTimeout(() => $("report")?.scrollIntoView({ behavior: "smooth", block: "center" }), 30);
+};
 const setCollapsed = (on) => { $("sidebar").classList.toggle("collapsed", on); $("side-collapse").setAttribute("aria-label", on ? "Expand sidebar" : "Collapse sidebar"); LS.set("sidebarCollapsed", on); };
 $("side-collapse").onclick = () => setCollapsed(!$("sidebar").classList.contains("collapsed"));
-setCollapsed(LS.get("sidebarCollapsed", false));
+setCollapsed(false); // the sidebar is part of the home layout; there is no collapse button any more
 $("url-form").onsubmit = (e) => { e.preventDefault(); navigate(currentTab(), $("url").value); $("url").blur(); };
 $("home-form").onsubmit = (e) => { e.preventDefault(); const v = $("home-input").value; $("home-input").value = ""; navigate(currentTab(), v); };
 $("url").onfocus = (e) => e.target.select();
@@ -922,6 +1096,9 @@ $("report-toggle").onclick = () => {
   $("report-toggle").setAttribute("aria-expanded", String(open));
   $("report-body").hidden = !open;
 };
+$("pf-switch").onclick = () => recoverTab(currentTab());
+$("pf-reload").onclick = () => { hideFailure(); const t = currentTab(); if (t && t.frame) frameCmd("reload")(); };
+$("pf-close").onclick = hideFailure;
 $("rep-retry").onclick = () => { initProxy().then(() => checkWisp(true)); };
 $("engine-pill").onclick = () => {
   if (state.engine.phase === "error") { toast("Retrying the proxy engine…"); initProxy().then(() => checkWisp(true)); return; }
@@ -939,6 +1116,8 @@ safeOn("float-bookmarks", () => openPanel("bookmarks"));
 safeOn("float-history", () => openPanel("history"));
 safeOn("float-settings", () => openPanel("settings"));
 safeOn("float-user", () => openPanel("settings"));
+safeOn("float-account", () => openPanel("settings"));
+safeOn("float-chat", () => openChat());
 safeOn("home-wallpapers", () => openPanel("settings"));
 safeOn("home-upload", () => {
   const input = document.createElement("input");
@@ -995,6 +1174,7 @@ safeOn("home-lowdetail", () => {
   toast(state.settings.lowDetail ? "Low detail mode on — lighter effects" : "Low detail mode off");
 });
 // Restore low-detail + custom wallpaper on load
+applyPrefs(state.settings);
 if (state.settings.lowDetail) {
   document.documentElement.dataset.lowdetail = "1";
   const lab = $("lowdetail-label"); if (lab) lab.textContent = "Low Detail Mode: On";
@@ -1034,6 +1214,7 @@ function showOnline(n, full) {
   const text = formatOnline(n, full);
   const short = n == null || n < 1 ? "1 online" : (n === 1 ? "1 online" : n.toLocaleString() + " online");
   const chip = $("online-chip-text"); if (chip) chip.textContent = text;
+  const uc = $("user-count"); if (uc) uc.textContent = "User count: " + (full ? "10,000+" : (n == null || n < 1 ? 1 : n).toLocaleString());
   const pill = $("online-pill-text"); if (pill) pill.textContent = short;
   const rep = $("rep-online");
   if (rep) rep.textContent = n == null ? "—" : (full ? n.toLocaleString() + " / 10,000 (full)" : n.toLocaleString() + " / 10,000");
@@ -1068,15 +1249,38 @@ function startPresence() {
   });
 }
 
-$("welcome-dialog").showModal();
+// Show the welcome note once per update, not on every page load (it used to cover the Games page each visit).
+{
+  const WELCOME_VERSION = "2026-12-11";
+  const dlg = $("welcome-dialog");
+  if (LS.get("welcome", "") !== WELCOME_VERSION) {
+    try { dlg.showModal(); } catch { dlg.setAttribute("open", ""); }
+    dlg.addEventListener("close", () => LS.set("welcome", WELCOME_VERSION), { once: true });
+  }
+}
 newTab();
 renderStatus();
-// Paint the home UI first. On phones/iPads the proxy (wasm + libcurl ~2.5 MB) is heavy;
-// start it right after the first frame so the Christmas/home screen appears instantly.
+// Paint the home UI first, then fetch and start the proxy in the browser's idle time (the bundles are ~3 MB).
+// On Save-Data / 2G connections it waits until the first page is opened instead (navigate() starts it).
 const startEngine = () => initProxy().then(checkWisp);
-if (typeof requestAnimationFrame === "function") {
-  requestAnimationFrame(() => setTimeout(startEngine, 40));
-} else {
-  setTimeout(startEngine, 60);
-}
+if (shouldDeferEngine()) setEngine("idle");
+else if (typeof requestIdleCallback === "function") requestAnimationFrame(() => requestIdleCallback(startEngine, { timeout: 1500 }));
+else setTimeout(startEngine, 60);
 startPresence();
+
+/* ---------- phone navigation bar ---------- */
+// The sidebar is hidden on small screens, so this bar gives the same shortcuts. It clicks the sidebar buttons,
+// so every shortcut keeps exactly one implementation.
+{
+  const nav = $("mobile-nav");
+  if (nav) {
+    nav.addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-go]"); if (!b) return;
+      const target = $(b.dataset.go); if (target) target.click();
+    });
+    const src = $("chat-badge"), dst = $("mn-badge");
+    if (src && dst) new MutationObserver(() => {
+      dst.hidden = src.hidden; dst.textContent = src.textContent; dst.classList.toggle("hot", src.classList.contains("hot"));
+    }).observe(src, { attributes: true, childList: true, characterData: true, subtree: true });
+  }
+}

@@ -1,12 +1,14 @@
-// 50 built-in wallpapers for the home page. Each one is a CSS background generated from a small recipe,
+// 100 built-in wallpapers for the home page. Each one is a CSS background generated from a small recipe,
 // so there are no image files to download, nothing to break offline, and no layout shift.
 // Pure data + functions (no DOM): unit-tested in test/wallpapers.test.mjs.
 
-// [name, hue A, hue B] : 10 colourways x 5 styles = 50 wallpapers.
+// [name, hue A, hue B] : 20 colourways x 5 styles = 100 wallpapers.
 const WAYS = [
   ["Deep Ocean", 215, 185], ["Midnight", 250, 275], ["Forest", 150, 120], ["Ember", 15, 40],
   ["Rose", 335, 300], ["Aurora", 165, 270], ["Dusk", 285, 20], ["Glacier", 195, 220],
   ["Lime", 95, 150], ["Graphite", 220, 230],
+  ["Emerald", 140, 165], ["Sunset", 20, 335], ["Sakura", 340, 320], ["Neon", 300, 185], ["Crimson", 355, 10],
+  ["Teal", 178, 200], ["Royal", 235, 265], ["Mocha", 28, 18], ["Ice", 200, 185], ["Nebula", 270, 215],
 ];
 const hsl = (h, s, l, a = 1) => `hsl(${h} ${s}% ${l}% / ${a})`;
 
