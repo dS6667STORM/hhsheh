@@ -16,8 +16,10 @@ test('every element id that app.js and games-ui.js look up exists in index.html'
   assert.match(js, /const brandEl = \$\("brand"\); if \(brandEl\)/);
 });
 
-test('every bundled halo-local game hub points at a file that exists', async () => {
-  const cat = JSON.parse(await read('data/games.json'));
+test('every bundled halo-local game hub points at a file that exists', async (t) => {
+  let raw;
+  try { raw = await read('data/games.json'); } catch { return t.skip('data/games.json not present'); }
+  const cat = JSON.parse(raw);
   const local = new Set(cat.prefixes.map((p, i) => (p.startsWith('halo-local:') ? i : -1)).filter((i) => i >= 0));
   const urls = [];
   for (const g of cat.games) {
@@ -54,7 +56,9 @@ test('engine speed settings: only the chosen engine is fetched, Scramjet source 
   const html = await read('public/index.html');
   const app = await read('public/js/app.js');
   assert.match(html, /__haloUv/);
-  assert.match(html, /if \(!window\.__haloUv\) document\.write\(/);
+  assert.doesNotMatch(html, /document\.write\(/, 'proxy bundles are loaded lazily by js/engine-loader.js, not by the HTML');
+  assert.doesNotMatch(html, /rel="preload"[^>]*(libcurl|controller\.api|scramjet\.wasm)/);
+  assert.match(app, /loadEngineFiles\(useUv \? "ultraviolet" : "scramjet"\)/);
   assert.match(app, /scramjetConfig: \{ flags: \{ sourcemaps: false \} \}/);
   assert.match(app, /startUltraviolet\(\{ wisp: wispP \}\)/);
   assert.match(await read('package.json'), /"update-engines"/);

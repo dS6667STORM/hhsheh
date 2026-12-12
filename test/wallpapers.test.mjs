@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { WALLPAPERS, wallpaperById } from '../public/js/wallpapers.js';
 
-test('there are 50 wallpapers with unique ids, names and backgrounds', () => {
-  assert.equal(WALLPAPERS.length, 50);
-  for (const k of ['id', 'name', 'css']) assert.equal(new Set(WALLPAPERS.map((w) => w[k])).size, 50, k);
+test('there are 100 wallpapers with unique ids, names and backgrounds', () => {
+  assert.equal(WALLPAPERS.length, 100);
+  for (const k of ['id', 'name', 'css']) assert.equal(new Set(WALLPAPERS.map((w) => w[k])).size, 100, k);
 });
 
 test('every wallpaper is a safe CSS background built only from gradients', () => {

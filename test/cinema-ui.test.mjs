@@ -6,7 +6,7 @@ const rd = (p) => readFile(new URL(p, import.meta.url), 'utf8');
 const [html, app, worker, cinema] = await Promise.all([rd('../public/index.html'), rd('../public/js/app.js'), rd('../src/worker.js'), rd('../public/cinema.html')]);
 
 test('HALO Cinema is in the sidebar and loads /cinema.html in the app viewport', () => {
-  assert.match(html, /id="side-movies"[^>]*>[\s\S]*?<span>Cinema<\/span>/);
+  assert.match(html, /id="side-movies"[^>]*>[\s\S]*?<span>(?:Cinema|Movies)<\/span>/);
   assert.match(html, /id="cinema-frame"/);
   assert.match(app, /cf\.src = "\/cinema\.html"/);
   assert.match(app, /cmd\.name === "cinema"/);

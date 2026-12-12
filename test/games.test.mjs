@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { decodeCatalog, decodeIndex, applyShard, shardOf, searchGames, prepareHtml, isJsdelivrHtml, normalize, parseCommand } from "../public/js/games-core.js";
+import { decodeCatalog, decodeIndex, applyShard, shardOf, searchGames, sortGames, prepareHtml, isJsdelivrHtml, normalize, parseCommand } from "../public/js/games-core.js";
 import { parseCsv, buildCatalog, splitCatalog } from "../scripts/build-games.mjs";
 
 const csv = (rows) => rows.map((r) => r.join(",")).join("\r\n") + "\r\n";
@@ -94,10 +94,14 @@ test("split index + shards decode to exactly the full catalogue", () => {
   assert.equal(shardOf(5, 2), 2);
 });
 
-const shipped = JSON.parse(fs.readFileSync(new URL("../data/games.json", import.meta.url), "utf8"));
+// data/games.json is the full source catalogue. It is not deployed and may be absent from a copy of the project
+// (e.g. a zip); the tests that need it skip instead of crashing the whole file.
+const shippedPath = new URL("../data/games.json", import.meta.url);
+const hasShipped = fs.existsSync(shippedPath);
+const shipped = hasShipped ? JSON.parse(fs.readFileSync(shippedPath, "utf8")) : null;
 const shippedIndex = JSON.parse(fs.readFileSync(new URL("../public/games/index.json", import.meta.url), "utf8"));
 
-test("the catalogue source data/games.json is valid and decodes", () => {
+test("the catalogue source data/games.json is valid and decodes", { skip: !hasShipped && "data/games.json not present" }, () => {
   const real = decodeCatalog(shipped);
   assert.ok(real.length > 70000, "HALO OS games are merged into the browser catalog");
   for (const g of real) { assert.ok(g.name); assert.match(g.copies[0].url, /^(https?:\/\/|halo-local:\/games\/halo-os-packs\/)/); }
@@ -107,7 +111,7 @@ test("the catalogue source data/games.json is valid and decodes", () => {
   assert.equal(searchGames(real, { q: "slope" })[0].norm.startsWith("slope"), true);
 });
 
-test("the deployed index + shards are up to date with data/games.json (run `npm run games` if not)", () => {
+test("the deployed index + shards are up to date with data/games.json (run `npm run games` if not)", { skip: !hasShipped && "data/games.json not present" }, () => {
   const { index, shards } = splitCatalog(shipped);
   assert.deepEqual(shippedIndex, index);
   assert.equal(fs.readdirSync(new URL("../public/games/shards/", import.meta.url)).length, shards.length);
@@ -159,4 +163,12 @@ test("every Game Library launch is handed to the Scramjet navigation path", () =
   assert.match(app, /tab\.frame = state\.controller\.createFrame\(tab\.iframe\)/);
   assert.match(app, /tab\.frame\.go\(url\)/);
   assert.doesNotMatch(ui, /window\.open\s*\(/);
+});
+
+test("sortGames: popular puts multi-collection, curated, real-titled games first; junk names sink; az puts letters before numbers", () => {
+  const g = (id, name, copyCount, genre = "") => ({ id, name, norm: name.toLowerCase().replace(/[^a-z0-9]/g, ""), copyCount, genre });
+  const list = [g(0, "?", 1), g(1, "1", 1), g(2, "Aardvark", 1), g(3, "Slope", 4), g(4, "Zed", 1, "arcade")];
+  assert.deepEqual(sortGames(list, "popular").map((x) => x.name), ["Slope", "Zed", "Aardvark", "?", "1"]);
+  assert.deepEqual(sortGames(list, "az").map((x) => x.name), ["Aardvark", "Slope", "Zed", "?", "1"]);
+  assert.equal(list[0].name, "?", "input list is not mutated");
 });
