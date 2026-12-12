@@ -105,7 +105,8 @@ export function splitCatalog(cat, shardSize = SHARD_SIZE) {
       const [name, s, p, suffix, gi, alts = [], image = ""] = r;
       const altSrc = [], shardAlts = [];
       for (let i = 0; i + 2 < alts.length; i += 3) { altSrc.push(alts[i]); shardAlts.push(alts[i], P(alts[i + 1]), alts[i + 2]); }
-      index.games.push(altSrc.length ? [name, s, gi, altSrc] : [name, s, gi]);
+      const art = /^https:\/\//i.test(image || "") ? 1 : 0; // lets the browser show games with cover art first
+      index.games.push(art ? [name, s, gi, altSrc.length ? altSrc : 0, 1] : altSrc.length ? [name, s, gi, altSrc] : [name, s, gi]);
       return [P(p), suffix, shardAlts, image];
     });
     shards.push({ prefixes, games });
