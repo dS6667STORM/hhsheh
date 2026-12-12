@@ -1,3 +1,73 @@
+# Chat: file uploads, direct messages, private channels, profile cards (2026-12-12)
+Built in the order you picked. **Checked in headless Chromium in the local-room mode only** (sidebar, dialogs, profile card, phone width, no page errors). The live WebSocket + upload path is covered by unit tests (the Durable Object runs against a fake storage, 163 passing) but **not run against a deployed Worker**: open it on two devices once.
+
+1. **Direct messages.** Click any name or avatar > profile card > **Message**, or sidebar > Direct messages > New message. A DM is readable only by its two people: the server checks membership on every read, write, reaction, edit, typing signal and history request, and broadcasts only to those two. **The site owner (crown) cannot read, delete from or pin in anyone's DM through chat.** (Whoever hosts the Durable Object can of course still see stored data.) Either person can pin; only the author deletes. DMs always count as a mention (red badge + sound).
+2. **Private channels.** Sidebar > Private channels > New private channel (or the + on the left rail): name + people to add. Up to 5 you created, 25 members each, 100 conversations per person. The creator can invite, remove, delete others' messages, pin and delete the channel; members can leave. The gear in the channel header opens this.
+3. **File and image uploads.** + menu > Upload a file, drag a file onto the chat, or paste an image. One file per message, optional caption, progress bar, shown before sending. Pictures open in a viewer; other files are download cards. Big phone photos are shrunk in the browser first.
+   - Limit **4 MB** by default (stored in the chat Durable Object, deleted after 30 days). Bind an **R2 bucket named UPLOADS** (see `wrangler.jsonc`) for **10 MB**.
+   - Safety: the file type comes from the file's first bytes, never from its name or the browser (only PNG, JPEG, GIF, WebP show as pictures; SVG and HTML never do). Everything else downloads as `application/octet-stream` with `nosniff` and a sandbox CSP. Programs and scripts (.exe .bat .js .sh .apk ...) are refused. Upload needs your chat identity; 8 uploads/min per person, plus the per-IP limit.
+   - Links are unguessable (128-bit) but anyone who has one can open it, like a Discord CDN link. Deleting the message deletes the file; unsent uploads are removed after an hour.
+   - Not available in the "private room on your device" fallback (there is no server to store files); it says so.
+4. **User profiles.** New "About you" line (120 characters) in Profile. Click a name, avatar or member to see a card: avatar, badge, status, bio, member since, Message / Mention.
+5. **Already there from before:** edit messages, GIF search (Giphy) and stickers.
+- Files: `public/js/chat-core.js` (rules, tested), `src/chat-room.js` (file storage, upload and download), `src/worker.js` (routes), `public/js/chat.js`, `public/chat.html`, `public/css/chat.css`. Tests: `test/chat-private.test.mjs`, `test/chat-upload-do.test.mjs`.
+- Not done: voice channels (still marked Soon), custom sticker packs, multi-file messages, read receipts. Next in your list: voice, browser features, privacy and performance dashboards.
+
+# Reliability + chat + phone pass (2026-12-11)
+Done in your suggested order. **Not run in a real browser** (none available here): the logic is covered by 26 new unit tests (148 total, 0 failing, 3 skipped without `data/games.json`), but open it once on your phone and desktop.
+
+1. **Proxy failure UX + automatic backend fallback** (`js/proxy-health.js`, `app.js`)
+   - A banner over the page area now says what went wrong in plain words (slow page, dead proxy server, offline, engine didn't start, no server reachable) with **Try another server / Reload / Dismiss**. It replaces the old one-line toasts.
+   - If a page hasn't loaded after 30 s (was 45), HALO probes the current Wisp server. Dead -> it marks it failed, races the others, switches the running engine to the winner (Scramjet: `transport.init()` on the new URL; Ultraviolet: `setTransport`) and reloads the tab. Alive -> it just says the site is slow. A server that failed is not retried this session. Only in Settings > Wisp server = Auto.
+   - A dropped connection with tabs open (phone woke up) now triggers the same switch instead of asking you to recover by hand.
+2. **Service worker / cache isolation** (`js/sw-isolation.js`, `sw.js`, `_headers`)
+   - Only the selected engine's worker exists: choosing Ultraviolet no longer registers `/sw.js` and removes it; Scramjet removes `/uv-sw.js`. Outdated asset caches are deleted on start and on activate.
+   - The cache name now carries `SW_VERSION` (`/sw.js?v=3`). **Bump `SW_VERSION` in `js/sw-isolation.js` whenever you update the proxy engine files**, so pages rewritten by the old engine are never served to the new one.
+   - The worker is registered with `updateViaCache: "none"`, and `controller.sw.js` / `sw.js` are `no-cache` (revalidated, cheap 304). Before, `controller.sw.js` could be served stale for up to 30 days next to a newer `controller.api.js`, which is a classic cause of "breaks after refresh".
+   - Responses that set cookies are never cached; a failed cache open is retried instead of cached forever; a new worker taking over mid-session reloads when no page is open (otherwise asks).
+3. **Unified allowlists** (`js/allowlists.js`): one file defines the chat media hosts, the TMDB image host and the Giphy API host. `chat-core.js` re-exports it, `src/gif.js` and `src/worker.js` import it, and a test fails if a second copy appears. The game-art lookup now follows redirects by hand and checks every hop against the private-address block list.
+4. **Voice honesty + message edit**
+   - Voice rooms show a "Soon" tag and are marked disabled; the mic button no longer flips to "muted" (there is no microphone); the headphones button is labelled what it does: **Mute chat sounds**.
+   - **Edit message**: More menu on your own messages, or press Up in an empty composer. Esc cancels, Enter saves. Server-side (`edit` in `chat-core.js`): author only, text only (never bot embeds), same cleaning and length limit, rate-limited. Shows "(edited)".
+5. **Phone shell**: a bottom navigation bar (Home, Movies, Games, AI, Chat with unread badge, Links) because the sidebar is hidden under 900 px and Games/AI/Chat were unreachable from inside a page; floating buttons and toasts sit above it; safe-area padding; panels scroll like sheets; pinch-zoom is allowed again (the viewport tag had `user-scalable=no`); in Chat, tapping a message opens its actions (hover doesn't exist on touch) with 44 px targets and 16 px input.
+6. **Lazy-load proxy bundles** (`js/engine-loader.js`): Scramjet + controller + libcurl (about 3 MB with the wasm) are no longer preloaded or loaded by the HTML. They load in browser idle time after first paint (and in order, retrying once). On Save-Data / 2G the engine waits in "Standby" until you open a page.
+
+# Game library: real game logos (2026-12-11)
+- **Covers come first.** 46,670 of the 77,378 games have a real cover/logo in the catalogue (the rest are looked up from the game page by the Worker). The index now flags those games (5th field in `public/games/index.json`, written by `splitCatalog` in `scripts/build-games.mjs`), and the default Popular order shows games with art first, so the page opens on real logos instead of coloured letters.
+- **Logos are no longer cropped.** Wide covers fill the tile; square icons/logos are shown whole on a blurred copy of themselves. Images fade in; games with no picture keep the textured letter tile.
+- Shown here with stand-in pictures (no internet in my test browser): the layout, both cover styles and the ordering work; the actual artwork comes from the catalogue's image links on your side. If a school/work network blocks those image hosts, tiles fall back to letters.
+
+# Game library: premium redesign + bug fixes (2026-12-11)
+- **Look:** new hero (glow, sheen, gradient title, live game/collection counts), glass sticky search bar, gold pill filters, taller cover cards with hover lift, play button and a textured fallback cover, shimmer skeletons while the list loads, a proper empty state and a retry state. Phone layout has side-by-side Sort/Collection and a one-row swipeable filter strip. All of it is the "Game library (premium)" block in `css/halo.css`.
+- **"How is this free?"** pill in the hero opens a three-card explainer. The wording is in `public/index.html` (`#games-free-panel`); edit it to say what is true for you.
+- **Better default order:** the library used to open on "?", "0", "1", "12" (A-Z by raw name). It now opens on Popular (in several collections, curated, real titles first); Sort has A to Z too and is remembered. Searching still ranks by relevance. (`sortGames` in `games-core.js`, tested.)
+- **Genre chips** (Arcade, Platformer, Adventure, Simulation, Puzzle, Emulators, Mobile) are built from the catalogue; click again to turn off. Only ~500 curated titles carry a genre, so these are a "best of" view.
+- **Also:** `/` focuses search, Esc clears it, tiles show a loading pulse while a game link is fetched, copy badge reads "3 copies" instead of "x3".
+- **Bugs fixed:**
+  - The "Thank you for using HaloOS" popup opened on **every** page load (and sat on top of Games). It now shows once per update, and the page behind it is dimmed.
+  - Switching filters never stopped watching old tiles (a slow leak while scrolling a 77k list); the observer is now reset on each refresh.
+  - A failed catalogue load left a bare text line; it now shows a message with a Try again button.
+  - Stale tests: the chat GIF tests still expected Tenor links although Tenor was removed on purpose (Giphy only); tests that need `data/games.json` crashed when that file is absent from a copy of the project, and now skip.
+- Tests: 122 total, 0 failing (3 skipped without `data/games.json`). Checked in headless Chromium at 1440 and 390 px wide; real cover art could not load there (no internet), so look at the tiles with images once on your side.
+
+# Home matched to the reference screenshot + GIFs through the proxy (2026-12-11)
+- **Home page now matches the reference screenshot:** near-black aurora wallpaper (new `img/silk.*`, landscape + portrait, generated), 190px sidebar with the reference spacing, slim nav pill and user pill, light white-to-tan "halo" wordmark, 676px search bar with the cream Launch button, outlined action pills, nothing below them. Favourites still work but only appear when you hover where they used to be. The restyle is one block at the end of `css/halo.css` ("Home page, matched to the reference screenshot"); delete it to go back to the old look. Sparkles are now plain soft dots (`js/silk.js`). The tab label reads "New tab".
+- **GIFs go through your own server.** `/api/chat/img?u=` (`src/gif.js`) fetches pictures for the chat, so they load on networks that block giphy.com / tenor.com. It is not an open proxy: https only, a fixed host allowlist (Tenor, Giphy, Imgur, Discord CDN, Wikimedia), no redirects, images only (no SVG), 8 MB cap, rate limited, cached for a day. The allowlist lives in `chat-core.js` and is tested (`test/chat-gif.test.mjs`).
+- **GIF search** in the chat's GIF button: `wrangler secret put GIPHY_API_KEY` (or `TENOR_API_KEY`). Family-friendly filter (PG / Tenor "medium"). Without a key the button asks for a pasted link instead.
+- Not tested against live Giphy/Tenor/Cloudflare (no network here); the endpoints are covered with mocked responses.
+
+# HALO Chat + HALO OS look (2026-12-11)
+- **New Chat page** (`public/chat.html`, `css/chat.css`, `js/chat.js`) built to match the HALO OS mockup: server rail, channel list with banner, unread badges, messages with reactions, bot embed card, member list (online/offline, crown/verified/BOT badges), composer with GIF / stickers / emoji, user panel, and a bottom taskbar that opens Games, AI, Cinema, Links, Settings, Music and Video.
+- **Real shared chat.** One Durable Object (`src/chat-room.js`, binding `CHAT`, SQLite-backed so it works on the free plan) keeps every channel; `/api/chat` is a same-origin, rate-limited WebSocket. The rules (names, badges, rate limits, read-only channels, owner powers) live in `public/js/chat-core.js` and are unit-tested (`test/chat-core.test.mjs`).
+- **Fallback:** if the live room can't be reached (static hosting, dev without the binding) the page runs the same room logic locally and says so in a banner, so it never shows a blank screen.
+- Replies, reactions, @mentions with autocomplete, typing indicator, search (Ctrl+K), pins, delete, markdown (`**bold**`, `*italic*`, `||spoiler||`, code), unread counts that also show as a badge on the sidebar Chat item, mention sound, phone layout with a slide-in channel drawer.
+- **Safety:** messages are rendered with DOM APIs only (never innerHTML); only Tenor / Giphy / Imgur / Discord image links display inline; badges and owner powers are decided by the server, never the browser; every user id is a hashed secret so it can't be copied.
+- **Optional owner key:** `wrangler secret put CHAT_OWNER_KEY`, then type it in Chat > Profile > Owner key. The owner gets a crown and can post in announcements/rules/updates, pin and delete anything, `/verify name`, `/unverify name`, `/clear`.
+- **Deploy:** `npm run deploy` creates the Durable Object from the new migration. The first start seeds the announcement/rules/updates/welcome messages from `ChatCore.seedIfEmpty` (edit the wording there).
+- `halo//chat` address-bar command; sidebar **Chat** and the top-bar chat button now open this page (they used to open HALO AI).
+- Preview the design with `/chat.html?demo=1` (sample content from the mockup, nothing is saved or sent).
+- Not done: voice channels (listed, but they say "coming soon"), gifts, private rooms, and file uploads.
+
 # HALO AI: screen share fix + live model catalogue (2026-12-09)
 - **Screen share was blocked inside HALO.** HALO AI runs in an iframe whose `allow` list lacked `display-capture`, so browsers refused `getDisplayMedia` there. Added it (`public/index.html`) with a regression test. Screen share itself was already built; this was why it failed.
 - **Live no-key model list.** On opening HALO AI (cached for 24 h), the browser reads the model lists LLM7 and Pollinations publish, filters out image/audio/embedding models, ranks the rest by a name-based capability score and adds them to the provider registry (`public/js/free-models.js`). No model names are hard-coded or guessed. How many appear depends on what those two providers list that day.

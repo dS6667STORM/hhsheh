@@ -12,6 +12,19 @@
   },
   "observability": { "enabled": true },
 
+  // HALO Chat: one Durable Object holds every channel (SQLite-backed, works on the free plan).
+  // Optional secret CHAT_OWNER_KEY (wrangler secret put CHAT_OWNER_KEY): whoever types it in
+  // Chat > Profile gets the crown, can post in read-only channels, pin and delete messages.
+  "durable_objects": { "bindings": [{ "name": "CHAT", "class_name": "ChatRoom" }] },
+  // GIF search in Chat (optional): wrangler secret put GIPHY_API_KEY   (free key from developers.giphy.com)
+  //                          or: wrangler secret put TENOR_API_KEY   (Google Cloud key with the Tenor API enabled)
+  // Without a key the GIF button asks for a pasted link. Pictures always load through /api/chat/img on this Worker.
+  "migrations": [{ "tag": "chat-v1", "new_sqlite_classes": ["ChatRoom"] }],
+
+  // Chat file uploads work out of the box (up to 4 MB, kept inside the chat Durable Object for 30 days).
+  // For bigger files (up to 10 MB) bind an R2 bucket: wrangler r2 bucket create halo-uploads, then uncomment:
+  // "r2_buckets": [{ "binding": "UPLOADS", "bucket_name": "halo-uploads" }],
+
   // No custom domain needed: the Worker deploys to https://halo-browser.<your-subdomain>.workers.dev
   // To use your own domain later, add (zone must be on your Cloudflare account):
   // "routes": [{ "pattern": "browser.yourdomain.com", "custom_domain": true }],

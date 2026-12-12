@@ -13,6 +13,7 @@
     "test": "node --test test/*.test.mjs",
     "test:e2e": "node --test test/e2e/*.e2e.mjs",
     "bench": "node scripts/bench.mjs",
+    "tmdb": "node scripts/tmdb.mjs",
     "games": "node scripts/build-games.mjs",
     "import-games": "node scripts/import-games.mjs",
     "pin": "node scripts/pin-deps.mjs",
