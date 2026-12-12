@@ -15,8 +15,19 @@
 /scramjet/*
   Cache-Control: public, max-age=3600, stale-while-revalidate=2592000
 
-/controller/*
+# The controller's service-worker half is imported by /sw.js and must always match controller.api.js, so it is
+# revalidated on every load (a cheap 304) instead of served stale; the page-side files keep stale-while-revalidate.
+/controller/controller.sw.js
+  Cache-Control: no-cache
+
+/controller/controller.api.js
   Cache-Control: public, max-age=3600, stale-while-revalidate=2592000
+
+/controller/controller.inject.js
+  Cache-Control: public, max-age=3600, stale-while-revalidate=2592000
+
+/sw.js
+  Cache-Control: no-cache
 
 /uv/*
   Cache-Control: public, max-age=3600, stale-while-revalidate=2592000
@@ -32,6 +43,9 @@
 
 /js/*
   Cache-Control: public, max-age=300, stale-while-revalidate=86400
+
+/img/*
+  Cache-Control: public, max-age=604800, stale-while-revalidate=2592000
 
 /css/*
   Cache-Control: public, max-age=300, stale-while-revalidate=86400

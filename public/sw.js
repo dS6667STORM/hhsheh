@@ -1,7 +1,11 @@
 importScripts("/controller/controller.sw.js", "/js/cache-policy.js");
 const { neverCache, wantsFresh, isStorable, freshMs } = self.HaloCachePolicy;
 
-const CACHE = "halo-assets-v2";
+// The page registers /sw.js?v=<SW_VERSION> (js/sw-isolation.js). The version is part of the cache name, so assets
+// rewritten by an older engine build are never served to a newer one; activate deletes the old caches.
+const VERSION = new URL(self.location.href).searchParams.get("v") || "0";
+const CACHE_PREFIX = "halo-assets-";
+const CACHE = CACHE_PREFIX + VERSION;
 const CACHEABLE = new Set(["image", "font", "style", "script"]);
 const FRESH_MS = 24 * 60 * 60e3;
 const STALE_MS = 21 * 24 * 60 * 60e3;
@@ -10,7 +14,7 @@ const MAX_ENTRIES = 4000;
 const TRIM_EVERY = 40;
 
 let cachePromise;
-const openCache = () => (cachePromise ||= caches.open(CACHE)); // open once, not per request
+const openCache = () => (cachePromise ||= caches.open(CACHE).catch((e) => { cachePromise = null; throw e; })); // open once, not per request; a failed open is retried
 let stores = 0;
 
 async function trim(cache) {
@@ -21,7 +25,10 @@ async function trim(cache) {
 }
 
 self.addEventListener("install", () => self.skipWaiting());
-self.addEventListener("activate", (e) => e.waitUntil(Promise.all([self.clients.claim(), openCache().then(trim)])));
+async function dropOldCaches() {
+  try { for (const n of await caches.keys()) if (n.startsWith(CACHE_PREFIX) && n !== CACHE) await caches.delete(n); } catch {}
+}
+self.addEventListener("activate", (e) => e.waitUntil(Promise.all([dropOldCaches(), self.clients.claim(), openCache().then(trim).catch(() => {})])));
 
 async function store(cache, req, res) {
   try {

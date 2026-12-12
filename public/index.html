@@ -2,24 +2,25 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
-  <meta name="theme-color" content="#0c0e14">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#04140c">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="format-detection" content="telephone=no">
   <title>HALO Browser</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:opsz,wght@6..96,400;6..96,500&family=Outfit:wght@300;400;500;600&display=swap">
   <link rel="stylesheet" href="/css/halo.css">
   <script>
-    // Only fetch the files of the engine chosen in Settings (Scramjet's wasm + libcurl are ~3 MB that Ultraviolet never uses).
+    // Which engine is chosen decides what loads later (js/engine-loader.js). Nothing heavy is preloaded here, so
+    // the home page, Chat, Games, AI and Cinema never wait for the proxy bundles.
     window.__haloUv = false;
     try { window.__haloUv = JSON.parse(localStorage.getItem("halo:settings") || "{}").proxy === "ultraviolet"; } catch (e) {}
-    if (window.__haloUv) {
-      document.write('<link rel="preload" href="/uv/uv.bundle.js" as="script"><link rel="preload" href="/baremux/index.js" as="script">');
-    } else {
-      document.write('<link rel="preload" href="/scramjet/scramjet.wasm" as="fetch" type="application/wasm" crossorigin><link rel="preload" href="/controller/controller.api.js" as="script"><link rel="preload" href="/libcurl/index.js" as="script">');
-    }
   </script>
+  <link rel="preload" as="image" type="image/webp" href="/img/silk.webp" media="(min-aspect-ratio: 1/1)">
+  <link rel="preload" as="image" type="image/webp" href="/img/silk-portrait.webp" media="(max-aspect-ratio: 1/1)">
   <link rel="preload" href="/wisp-servers.json" as="fetch" crossorigin>
   <link rel="modulepreload" href="/js/app.js">
   <link rel="preconnect" href="https://icons.duckduckgo.com">
@@ -50,8 +51,28 @@
       <symbol id="i-film" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M7 3v18"/><path d="M3 7.5h4"/><path d="M3 12h18"/><path d="M3 16.5h4"/><path d="M17 3v18"/><path d="M17 7.5h4"/><path d="M17 16.5h4"/></symbol>
       <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></symbol>
       <symbol id="i-collapse" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m16 15-3-3 3-3"/></symbol>
+      <symbol id="i-chat" viewBox="0 0 24 24"><path d="M14 9a2 2 0 0 1-2 2H6l-4 4V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2z"/><path d="M18 9h2a2 2 0 0 1 2 2v11l-4-4h-6a2 2 0 0 1-2-2v-1"/></symbol>
+      <symbol id="i-bubble" viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-8 8H4l2.5-2.5A8 8 0 1 1 21 12z" transform="translate(0 -1)"/></symbol>
+      <symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></symbol>
+      <symbol id="i-gear" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></symbol>
+      <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></symbol>
+      <symbol id="i-bag" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18"/><path d="M8 3v4M16 3v4"/><path d="m9 15 2 2 4-4"/></symbol>
+      <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></symbol>
+      <symbol id="i-window" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8 4v5M16 4v5"/></symbol>
+      <symbol id="i-movie" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 8h18M7 3l2 5M12 3l2 5M17 3l2 5"/></symbol>
+      <symbol id="i-games2" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="m2 7 10 6 10-6"/></symbol>
+      <symbol id="i-brain" viewBox="0 0 24 24"><path d="M3 13l4-8h10l4 8-9 7z"/><path d="M3 13h18M7 5l5 15M17 5l-5 15"/></symbol>
+      <symbol id="i-doc" viewBox="0 0 24 24"><rect x="5" y="3" width="15" height="18" rx="2"/><path d="M9 8h7M9 12h7M9 16h4"/><path d="M5 7H3v12a2 2 0 0 0 2 2"/></symbol>
+      <symbol id="i-discord" viewBox="0 0 24 24"><path stroke="none" fill="currentColor" d="M19.3 5.3A17 17 0 0 0 15 4l-.5 1.1a15.6 15.6 0 0 0-5 0L9 4a17 17 0 0 0-4.3 1.3C2 9.4 1.3 13.4 1.6 17.3A17.3 17.3 0 0 0 6.9 20l1.1-1.8c-.6-.2-1.2-.5-1.8-.9l.4-.3a12.2 12.2 0 0 0 10.8 0l.4.3c-.6.4-1.2.7-1.8.9l1.1 1.8a17.2 17.2 0 0 0 5.3-2.7c.4-4.5-.7-8.5-3.1-12zM8.5 14.9c-1 0-1.9-1-1.9-2.1s.8-2.1 1.9-2.1 1.9 1 1.9 2.1-.8 2.1-1.9 2.1zm7 0c-1 0-1.9-1-1.9-2.1s.8-2.1 1.9-2.1 1.9 1 1.9 2.1-.8 2.1-1.9 2.1z"/></symbol>
+      <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="M10 4l1.6 4.9L16.5 10.5 11.6 12.1 10 17l-1.6-4.9L3.5 10.5l4.9-1.6z"/><path d="M18 3v4M16 5h4M19 15v4M17 17h4"/></symbol>
     </defs>
   </svg>
+
+  <div class="silk" id="silk" aria-hidden="true">
+    <div class="silk-img"></div>
+    <div class="silk-sheen"></div>
+    <canvas id="sparkles"></canvas>
+  </div>
 
   <div id="app">
     <div class="movies-loading" id="movies-loading" aria-hidden="true"><div class="loading-halo">HALO</div><div class="loading-track"><i></i></div><span>PREPARING YOUR CINEMA</span></div>
@@ -59,17 +80,26 @@
       <div class="side-tabs" id="side-tabs" aria-label="Open tabs"></div>
       <button class="side-newtab" id="side-newtab" aria-label="New tab"><svg><use href="#i-plus"/></svg><span>New tab</span></button>
       <nav class="side-nav" aria-label="Main navigation">
-        <button class="side-link active" id="side-home" aria-label="Home"><svg><use href="#i-home"/></svg><span>Home</span></button>
-        <button class="side-link" id="side-ai" aria-label="AI"><svg><use href="#i-spark"/></svg><span>AI</span></button>
-        <button class="side-link" id="side-movies" aria-label="Cinema"><svg><use href="#i-film"/></svg><span>Cinema</span></button>
-        <button class="side-link" id="side-games" aria-label="Games"><svg><use href="#i-gamepad"/></svg><span>Games</span></button>
-        <button class="side-link" id="side-bookmarks" aria-label="Links"><svg><use href="#i-link"/></svg><span>Links</span></button>
-        <button class="side-link" id="side-history" aria-label="History"><svg><use href="#i-clock"/></svg><span>History</span></button>
         <div class="side-divider"></div>
-        <button class="side-link" id="side-settings" aria-label="Settings"><svg><use href="#i-sliders"/></svg><span>Settings</span></button>
-        <button class="side-link" id="side-privacy" aria-label="Privacy &amp; Terms"><svg><use href="#i-shield"/></svg><span>Privacy &amp; Terms</span></button>
-        <button class="side-link" id="side-collapse" aria-label="Collapse sidebar"><svg><use href="#i-collapse"/></svg><span>Collapse</span></button>
+        <button class="side-link" id="side-home" aria-label="Home" hidden><svg><use href="#i-home"/></svg><span>Home</span></button>
+        <button class="side-link" id="side-movies" aria-label="Movies"><svg><use href="#i-movie"/></svg><span>Movies</span></button>
+        <button class="side-link" id="side-games" aria-label="Games"><svg><use href="#i-games2"/></svg><span>Games</span></button>
+        <button class="side-link" id="side-ai" aria-label="AI"><svg><use href="#i-brain"/></svg><span>AI</span></button>
+        <button class="side-link" id="side-chat" aria-label="Chat"><svg><use href="#i-chat"/></svg><span>Chat</span><i class="side-badge" id="chat-badge" hidden></i></button>
+        <button class="side-link" id="side-bookmarks" aria-label="Links"><svg><use href="#i-link"/></svg><span>Links</span></button>
+        <button class="side-link" id="side-music" aria-label="Music"><svg><use href="#i-music"/></svg><span>Music</span></button>
+        <button class="side-link" id="side-history" aria-label="History" hidden><svg><use href="#i-clock"/></svg><span>History</span></button>
+        <div class="side-divider"></div>
+        <button class="side-link" id="side-settings" aria-label="Settings"><svg><use href="#i-gear"/></svg><span>Settings</span></button>
+        <button class="side-link" id="side-discord" aria-label="Discord"><svg><use href="#i-discord"/></svg><span>Discord</span></button>
+        <button class="side-link" id="side-privacy" aria-label="Privacy &amp; Terms"><svg><use href="#i-doc"/></svg><span>Privacy</span></button>
+        <button class="side-link" id="side-collapse" aria-label="Collapse sidebar" hidden><svg><use href="#i-collapse"/></svg><span>Collapse</span></button>
       </nav>
+      <button class="side-engine" id="side-engine" title="Proxy engine — click for the connection report">
+        <span class="side-engine-label">ENGINE</span>
+        <span class="side-engine-row"><i class="dot pending"></i><span id="side-engine-text">Scramjet</span></span>
+        <svg class="side-engine-chev"><use href="#i-chevron"/></svg>
+      </button>
     </aside>
     <div id="workspace">
     <header class="strip">
@@ -110,24 +140,37 @@
               <svg><use href="#i-home"/></svg><span>Home</span>
             </button>
             <div class="top-float-icons">
-              <button type="button" class="ibtn" id="float-search" title="Focus search" aria-label="Search"><svg><use href="#i-search"/></svg></button>
-              <button type="button" class="ibtn" id="float-ai" title="HALO AI" aria-label="HALO AI"><svg><use href="#i-spark"/></svg></button>
+              <button type="button" class="ibtn" id="float-search" title="Search" aria-label="Search"><svg><use href="#i-search"/></svg></button>
               <button type="button" class="ibtn" id="float-games" title="Games" aria-label="Games"><svg><use href="#i-gamepad"/></svg></button>
-              <button type="button" class="ibtn" id="float-cinema" title="Cinema" aria-label="Cinema"><svg><use href="#i-film"/></svg></button>
-              <button type="button" class="ibtn" id="float-bookmarks" title="Bookmarks" aria-label="Bookmarks"><svg><use href="#i-bookmark"/></svg></button>
-              <button type="button" class="ibtn" id="float-history" title="History" aria-label="History"><svg><use href="#i-clock"/></svg></button>
-              <button type="button" class="ibtn" id="float-settings" title="Settings" aria-label="Settings"><svg><use href="#i-sliders"/></svg></button>
+              <button type="button" class="ibtn" id="float-ai" title="HALO AI" aria-label="HALO AI"><svg><use href="#i-sparkle"/></svg></button>
+              <button type="button" class="ibtn" id="float-chat" title="Chat" aria-label="Chat"><svg><use href="#i-bubble"/></svg></button>
+              <button type="button" class="ibtn" id="float-bookmarks" title="Saved links" aria-label="Saved links"><svg><use href="#i-bag"/></svg></button>
+              <button type="button" class="ibtn" id="float-account" title="Account" aria-label="Account"><svg><use href="#i-user"/></svg></button>
+              <button type="button" class="ibtn" id="float-history" title="History" aria-label="History"><svg><use href="#i-window"/></svg></button>
+              <button type="button" class="ibtn" id="float-settings" title="Settings" aria-label="Settings"><svg><use href="#i-sun"/></svg></button>
             </div>
           </div>
-          <div class="top-float-right">
-            <span class="hello" id="hello-text">Hello</span>
-            <button type="button" class="avatar" id="float-user" title="Account" aria-label="Account"><svg><use href="#i-globe"/></svg></button>
-          </div>
         </nav>
+        <div class="user-pill">
+          <span class="hello" id="user-count">User count: 1</span>
+          <button type="button" class="avatar" id="float-user" title="Account" aria-label="Account"><svg><use href="#i-user"/></svg></button>
+        </div>
 
         <!-- Hero -->
         <div class="hero">
-          <h1 class="logo" id="logo">HALO</h1>
+          <div class="logo-wrap">
+            <h1 class="logo" id="logo">HALO</h1>
+            <svg class="santa-hat" viewBox="0 0 120 100" aria-hidden="true">
+              <defs>
+                <linearGradient id="hatred" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff4a3d"/><stop offset=".55" stop-color="#d4121f"/><stop offset="1" stop-color="#8e0a14"/></linearGradient>
+                <radialGradient id="fur" cx=".4" cy=".35" r=".8"><stop offset="0" stop-color="#fff"/><stop offset=".7" stop-color="#f1ece4"/><stop offset="1" stop-color="#c9c1b6"/></radialGradient>
+              </defs>
+              <path d="M14 70 C18 38 40 16 70 14 C88 13 100 22 104 34 C96 30 88 30 82 34 C90 44 92 56 92 66 Z" fill="url(#hatred)"/>
+              <path d="M40 26 C55 18 72 17 84 22" stroke="#ff8a7a" stroke-width="3" fill="none" opacity=".55" stroke-linecap="round"/>
+              <rect x="6" y="60" width="94" height="24" rx="12" fill="url(#fur)" transform="rotate(-6 53 72)"/>
+              <circle cx="106" cy="38" r="11" fill="url(#fur)"/>
+            </svg>
+          </div>
           <div class="logo-underline" aria-hidden="true"></div>
           <div class="online-chip" id="online-chip" hidden>
             <span class="online-dot"></span>
@@ -144,17 +187,13 @@
 
         <!-- Action pills -->
         <div class="action-pills" aria-label="Quick actions">
-          <button type="button" class="action-pill" id="home-aboutblank" title="Open current page in about:blank">
-            <svg><use href="#i-expand"/></svg><span>Open in About:Blank</span>
+          <button type="button" class="action-pill" id="home-aboutblank" title="Open current page in about:blank"><span>Open in About:Blank</span>
           </button>
-          <button type="button" class="action-pill" id="home-wallpapers" title="Wallpapers & Live OS">
-            <svg><use href="#i-pencil"/></svg><span>Wallpapers &amp; Live OS</span>
+          <button type="button" class="action-pill" id="home-wallpapers" title="Wallpapers & Live OS"><span>Wallpapers &amp; Live OS</span>
           </button>
-          <button type="button" class="action-pill" id="home-upload" title="Upload a custom wallpaper">
-            <svg><use href="#i-plus"/></svg><span>Upload Picture</span>
+          <button type="button" class="action-pill" id="home-upload" title="Upload a custom wallpaper"><span>Upload Picture</span>
           </button>
-          <button type="button" class="action-pill" id="home-lowdetail" title="Toggle low detail mode">
-            <svg><use href="#i-sliders"/></svg><span id="lowdetail-label">Low Detail Mode: Off</span>
+          <button type="button" class="action-pill" id="home-lowdetail" title="Toggle low detail mode"><span id="lowdetail-label">Low Detail Mode: Off</span>
           </button>
         </div>
 
@@ -211,15 +250,28 @@
       </section>
       <section id="movies" class="movies hidden" aria-label="HALO Cinema"><iframe id="cinema-frame" title="HALO Cinema" allow="autoplay *; encrypted-media *; fullscreen *; picture-in-picture *; clipboard-write *"></iframe></section>
       <section id="ai" class="ai-view hidden" aria-label="HALO AI"><iframe id="ai-frame" title="HALO AI" allow="microphone *; display-capture *; clipboard-write *; fullscreen *; autoplay *; encrypted-media *"></iframe></section>
+      <section id="chat" class="chat-view hidden" aria-label="HALO Chat"><iframe id="chat-frame" title="HALO Chat" allow="clipboard-write *; autoplay *"></iframe></section>
       <section id="games" class="games hidden" aria-label="Game library">
         <div class="games-hero">
+          <div class="games-hero-glow" aria-hidden="true"></div>
           <div class="games-kicker"><span class="games-kicker-dot"></span> HALO ARCADE</div>
           <div class="games-title-row">
-            <div>
+            <div class="games-title-copy">
               <h1>Game Library</h1>
-              <p>Find something fun to play. Your favorites and recent games stay close.</p>
+              <p>Tens of thousands of games, one tap away. Pick a title and play instantly, no downloads and no sign-up.</p>
+              <div class="games-badges">
+                <span class="gbadge" id="games-stat-count">77,000+ games</span>
+                <span class="gbadge" id="games-stat-sources">Hundreds of collections</span>
+                <span class="gbadge">Plays in your browser</span>
+                <button type="button" class="gfree" id="games-free" aria-expanded="false" aria-controls="games-free-panel"><svg><use href="#i-sparkle"/></svg><span>How is this free?</span><svg class="gfree-chev"><use href="#i-chevron"/></svg></button>
+              </div>
             </div>
             <div class="games-hero-mark" aria-hidden="true"><svg><use href="#i-gamepad"/></svg></div>
+          </div>
+          <div class="games-free-panel" id="games-free-panel" hidden>
+            <div class="gfree-card"><b>Community-made</b><span>Every game comes from public collections of browser games. HALO indexes them in one place, so there is nothing to buy and no account to make.</span></div>
+            <div class="gfree-card"><b>Runs on your device</b><span>Games load straight into your browser tab and run there. Your own device does the work, so there are no servers to rent for gameplay.</span></div>
+            <div class="gfree-card"><b>Light to host</b><span>HALO is a small app on a free-tier Cloudflare Worker. It only serves the catalogue and the proxy, which keeps running costs close to zero.</span></div>
           </div>
         </div>
         <div class="games-toolbar">
@@ -227,20 +279,33 @@
             <form class="omnibox" id="games-form" autocomplete="off">
               <svg class="lead"><use href="#i-search"/></svg>
               <input id="games-q" type="search" spellcheck="false" placeholder="Search 77,000+ games…" aria-label="Search games">
+              <kbd class="games-kbd" aria-hidden="true">/</kbd>
             </form>
-            <label class="games-source-wrap"><span>Collection</span><select id="games-source" aria-label="Source"></select></label>
+            <label class="games-select"><span>Sort</span><select id="games-sort" aria-label="Sort games"><option value="popular">Popular</option><option value="az">A to Z</option></select></label>
+            <label class="games-select games-source-wrap"><span>Collection</span><select id="games-source" aria-label="Source"></select></label>
           </div>
           <div class="chips" id="games-chips" role="group" aria-label="Filter">
             <button class="chip" data-mode="all" aria-pressed="true">All</button>
             <button class="chip" data-mode="favs" aria-pressed="false">Favorites</button>
             <button class="chip" data-mode="recent" aria-pressed="false">Recent</button>
-            <button class="chip" data-mode="emu" aria-pressed="false">Emulators</button>
+            <span class="chips-sep" aria-hidden="true"></span>
+            <span class="chips-dyn" id="games-genres" role="presentation"></span>
           </div>
           <div class="games-meta-row"><div class="games-meta" id="games-meta" role="status" aria-live="polite"></div><span class="games-meta-hint">Select a title to launch</span></div>
         </div>
+        <section class="games-shelf" id="games-shelf" hidden></section>
         <div class="games-grid" id="games-grid"></div>
+        <div class="games-empty" id="games-empty" hidden></div>
         <button class="btn ghost games-more" id="games-more" hidden>Show more games</button>
       </section>
+      <div class="proxy-fail" id="proxy-fail" role="alert" hidden>
+        <div class="pf-text"><b id="pf-title"></b><span id="pf-hint"></span></div>
+        <div class="pf-actions">
+          <button class="btn" id="pf-switch" type="button">Try another server</button>
+          <button class="btn ghost" id="pf-reload" type="button">Reload</button>
+          <button class="btn ghost" id="pf-close" type="button" aria-label="Dismiss">Dismiss</button>
+        </div>
+      </div>
       <div id="frames"></div>
     </main>
     </div>
@@ -278,13 +343,19 @@
       </form>
     </dialog>
 
-    <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+<nav class="mobile-nav" id="mobile-nav" aria-label="Quick navigation">
+      <button type="button" data-go="side-home" aria-label="Home"><svg><use href="#i-home"/></svg><span>Home</span></button>
+      <button type="button" data-go="side-movies" aria-label="Movies"><svg><use href="#i-movie"/></svg><span>Movies</span></button>
+      <button type="button" data-go="side-games" aria-label="Games"><svg><use href="#i-games2"/></svg><span>Games</span></button>
+      <button type="button" data-go="side-ai" aria-label="AI"><svg><use href="#i-brain"/></svg><span>AI</span></button>
+      <button type="button" data-go="side-chat" aria-label="Chat"><svg><use href="#i-chat"/></svg><span>Chat</span><i class="mn-badge" id="mn-badge" hidden></i></button>
+      <button type="button" data-go="side-bookmarks" aria-label="Links"><svg><use href="#i-link"/></svg><span>Links</span></button>
+    </nav>
+        <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
   </div>
 
-  <script>
-    if (!window.__haloUv) document.write('<script defer src="/scramjet/scramjet.js"><\/script><script defer src="/controller/controller.api.js"><\/script><script defer src="/libcurl/index.js"><\/script>');
-  </script>
   <script defer src="/js/wisp-picker.js"></script>
+  <script defer src="/js/silk.js"></script>
   <script type="module" src="/js/app.js"></script>
 </body>
 </html>
