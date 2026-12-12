@@ -4,6 +4,12 @@
 // otherwise the built-in Worker Wisp server (src/wisp.js) handles it.
 
 import { acceptWisp } from "./wisp.js";
+import { TMDB_IMAGE_HOST } from "../public/js/allowlists.js";
+
+// HALO Chat lives in one Durable Object (see src/chat-room.js and the CHAT binding in wrangler.jsonc).
+export { ChatRoom } from "./chat-room.js";
+import { proxyImage, searchGifs } from "./gif.js";
+import { gameArt } from "./game-art.js";
 
 const buckets = new Map(); // ip -> { count, resetAt }  (per isolate, best effort)
 
@@ -165,7 +171,7 @@ async function handleMoviesApi(request, env, ctx) {
     const key = new Request(new URL(`/api/movies/poster?path=${encodeURIComponent(path)}&size=${size}`, url.origin));
     const cached = await cache.match(key);
     if (cached) return cached;
-    const upstream = await fetchRetry(`https://image.tmdb.org/t/p/${size}${path}`, { headers: { Accept: "image/avif,image/webp,image/*" }, cf: { cacheEverything: true, cacheTtl: 2592000 } });
+    const upstream = await fetchRetry(`https://${TMDB_IMAGE_HOST}/t/p/${size}${path}`, { headers: { Accept: "image/avif,image/webp,image/*" }, cf: { cacheEverything: true, cacheTtl: 2592000 } });
     if (!upstream.ok || !upstream.headers.get("content-type")?.startsWith("image/")) return new Response("Poster unavailable", { status: 404 });
     const out = new Response(upstream.body, { headers: {
       "Content-Type": upstream.headers.get("content-type") || "image/jpeg",
@@ -245,6 +251,34 @@ async function handlePresence(request, env, ctx) {
   return out;
 }
 
+
+// HALO Chat websocket. Same-origin only, rate limited per IP. Without the CHAT binding the client falls back to its local room.
+async function handleChat(request, env) {
+  const url = new URL(request.url);
+  if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return Response.json({ ok: !!env.CHAT }, { headers: { "Cache-Control": "no-store" } });
+  if (!env.CHAT) return Response.json({ error: "Live chat is not enabled on this deployment." }, { status: 503, headers: { "Cache-Control": "no-store" } });
+  let originHost = "";
+  try { originHost = new URL(request.headers.get("Origin") || "").host; } catch {}
+  if (!originHost || !allowedHost(env, originHost, url.host)) return new Response("Forbidden origin", { status: 403 });
+  if (rateLimited("chat:" + clientIp(request), 30)) return new Response("Too many requests", { status: 429, headers: { "Retry-After": "60" } });
+  return env.CHAT.get(env.CHAT.idFromName("halo-global")).fetch(request);
+}
+
+// Chat uploads (POST) and downloads (GET). Same-origin only for uploads; the Durable Object does the real checking.
+async function handleChatFile(request, env) {
+  if (!env.CHAT) return Response.json({ error: "Live chat is not enabled on this deployment." }, { status: 503, headers: { "Cache-Control": "no-store" } });
+  const url = new URL(request.url);
+  if (request.method === "POST") {
+    let originHost = "";
+    try { originHost = new URL(request.headers.get("Origin") || "").host; } catch {}
+    if (!originHost || !allowedHost(env, originHost, url.host)) return new Response("Forbidden origin", { status: 403 });
+    if (rateLimited("up:" + clientIp(request), 30)) return new Response("Too many requests", { status: 429, headers: { "Retry-After": "60" } });
+  } else if (request.method !== "GET" || rateLimited("dl:" + clientIp(request), 600)) {
+    return new Response("Not allowed", { status: request.method === "GET" ? 429 : 405 });
+  }
+  return env.CHAT.get(env.CHAT.idFromName("halo-global")).fetch(request);
+}
+
 async function handleWisp(request, env) {
   if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
     return new Response("Expected websocket", { status: 426 });
@@ -294,6 +328,11 @@ export default {
     const url = new URL(request.url);
     if (url.pathname.startsWith("/api/movies/")) return handleMoviesApi(request, env, ctx);
     if (url.pathname === "/api/presence") return handlePresence(request, env, ctx);
+    if (url.pathname === "/api/chat") return handleChat(request, env);
+    if (url.pathname === "/api/chat/upload" || url.pathname.startsWith("/api/chat/file/")) return handleChatFile(request, env);
+    if (url.pathname === "/api/games/art") return gameArt(request, ctx, { rateLimited, clientIp });
+    if (url.pathname === "/api/chat/img") return proxyImage(request, ctx, { rateLimited, clientIp });
+    if (url.pathname === "/api/chat/gifs") return searchGifs(request, env, ctx, { rateLimited, clientIp });
     if (url.pathname === "/wisp" || url.pathname.startsWith("/wisp/")) {
       return handleWisp(request, env);
     }
