@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="en">
 <head>
+  <script src="/js/app-mode.js"></script>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#04140c">
@@ -24,6 +25,10 @@
   <link rel="preload" href="/wisp-servers.json" as="fetch" crossorigin>
   <link rel="modulepreload" href="/js/app.js">
   <link rel="preconnect" href="https://icons.duckduckgo.com">
+  <link rel="prefetch" href="/scramjet/scramjet.js">
+  <link rel="prefetch" href="/scramjet/scramjet.wasm">
+  <link rel="prefetch" href="/controller/controller.api.js">
+  <link rel="prefetch" href="/libcurl/index.js">
 </head>
 <body>
   <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -77,15 +82,17 @@
   <div id="app">
     <div class="movies-loading" id="movies-loading" aria-hidden="true"><div class="loading-halo">HALO</div><div class="loading-track"><i></i></div><span>PREPARING YOUR CINEMA</span></div>
     <aside id="sidebar" aria-label="HALO navigation">
+      <div class="side-brand" aria-hidden="true"><span class="side-brand-mark">H</span><span class="side-brand-name">HALO</span></div>
       <div class="side-tabs" id="side-tabs" aria-label="Open tabs"></div>
       <button class="side-newtab" id="side-newtab" aria-label="New tab"><svg><use href="#i-plus"/></svg><span>New tab</span></button>
       <nav class="side-nav" aria-label="Main navigation">
         <div class="side-divider"></div>
-        <button class="side-link" id="side-home" aria-label="Home" hidden><svg><use href="#i-home"/></svg><span>Home</span></button>
-        <button class="side-link" id="side-movies" aria-label="Movies"><svg><use href="#i-movie"/></svg><span>Movies</span></button>
+        <button class="side-link" id="side-home" aria-label="Home"><svg><use href="#i-home"/></svg><span>Home</span></button>
+        <button class="side-link" id="side-proxy" aria-label="Proxy status"><svg><use href="#i-shield"/></svg><span>Proxy</span></button>
         <button class="side-link" id="side-games" aria-label="Games"><svg><use href="#i-games2"/></svg><span>Games</span></button>
-        <button class="side-link" id="side-ai" aria-label="AI"><svg><use href="#i-brain"/></svg><span>AI</span></button>
         <button class="side-link" id="side-chat" aria-label="Chat"><svg><use href="#i-chat"/></svg><span>Chat</span><i class="side-badge" id="chat-badge" hidden></i></button>
+        <button class="side-link" id="side-movies" aria-label="Movies"><svg><use href="#i-movie"/></svg><span>Movies</span></button>
+        <button class="side-link" id="side-ai" aria-label="AI"><svg><use href="#i-brain"/></svg><span>AI</span></button>
         <button class="side-link" id="side-bookmarks" aria-label="Links"><svg><use href="#i-link"/></svg><span>Links</span></button>
         <button class="side-link" id="side-music" aria-label="Music"><svg><use href="#i-music"/></svg><span>Music</span></button>
         <button class="side-link" id="side-history" aria-label="History" hidden><svg><use href="#i-clock"/></svg><span>History</span></button>
@@ -96,7 +103,7 @@
         <button class="side-link" id="side-collapse" aria-label="Collapse sidebar" hidden><svg><use href="#i-collapse"/></svg><span>Collapse</span></button>
       </nav>
       <button class="side-engine" id="side-engine" title="Proxy engine — click for the connection report">
-        <span class="side-engine-label">ENGINE</span>
+        <span class="side-engine-label" id="side-engine-label">ENGINE</span>
         <span class="side-engine-row"><i class="dot pending"></i><span id="side-engine-text">Scramjet</span></span>
         <svg class="side-engine-chev"><use href="#i-chevron"/></svg>
       </button>
@@ -156,6 +163,17 @@
           <button type="button" class="avatar" id="float-user" title="Account" aria-label="Account"><svg><use href="#i-user"/></svg></button>
         </div>
 
+        <!-- Proxy status card (top right on wide screens) -->
+        <aside class="dash-status" id="dash-status" aria-label="Proxy status">
+          <div class="ds-head"><i class="dot" id="ds-dot"></i><b>Proxy Status</b><span class="ds-pill" id="ds-pill">Starting</span></div>
+          <div class="ds-metrics">
+            <div><small>Latency</small><b id="ds-latency">—</b></div>
+            <div><small>Requests</small><b id="ds-requests">0</b></div>
+          </div>
+          <svg class="ds-spark" id="ds-spark" viewBox="0 0 200 40" preserveAspectRatio="none" aria-hidden="true"><polyline id="ds-line" points="0,32 200,32"/></svg>
+          <button type="button" class="ds-more" id="ds-more">View Details <svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+        </aside>
+
         <!-- Hero -->
         <div class="hero">
           <div class="logo-wrap">
@@ -181,21 +199,9 @@
         <!-- Main search -->
         <form id="home-form" class="launch-bar" autocomplete="off">
           <svg class="lead"><use href="#i-search"/></svg>
-          <input id="home-input" type="text" spellcheck="false" placeholder="Search or enter URL…" aria-label="Search or enter URL">
-          <button type="submit" class="launch-btn" id="launch-btn">Launch</button>
+          <input id="home-input" type="text" spellcheck="false" placeholder="Search the web…" aria-label="Search or enter URL">
+          <button type="submit" class="launch-btn" id="launch-btn" aria-label="Launch"><span class="launch-text">Launch</span><svg class="launch-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
         </form>
-
-        <!-- Action pills -->
-        <div class="action-pills" aria-label="Quick actions">
-          <button type="button" class="action-pill" id="home-aboutblank" title="Open current page in about:blank"><span>Open in About:Blank</span>
-          </button>
-          <button type="button" class="action-pill" id="home-wallpapers" title="Wallpapers & Live OS"><span>Wallpapers &amp; Live OS</span>
-          </button>
-          <button type="button" class="action-pill" id="home-upload" title="Upload a custom wallpaper"><span>Upload Picture</span>
-          </button>
-          <button type="button" class="action-pill" id="home-lowdetail" title="Toggle low detail mode"><span id="lowdetail-label">Low Detail Mode: Off</span>
-          </button>
-        </div>
 
         <!-- Quick tiles -->
         <div class="home-shortcuts" aria-label="Quick access">
@@ -217,6 +223,59 @@
           </button>
         </div>
 
+        <!-- Default shortcuts -->
+        <div class="quick-row" id="quick-row" aria-label="Shortcuts">
+          <button type="button" class="qt" data-url="https://www.youtube.com/"><i class="qi qi-yt"><svg viewBox="0 0 24 24"><path d="M9 7l8 5-8 5z"/></svg></i><span>YouTube</span></button>
+          <button type="button" class="qt" data-url="https://discord.com/app"><i class="qi qi-dc"><svg><use href="#i-discord"/></svg></i><span>Discord</span></button>
+          <button type="button" class="qt" data-url="https://www.google.com/"><i class="qi qi-g">G</i><span>Google</span></button>
+          <button type="button" class="qt" data-url="https://www.roblox.com/"><i class="qi qi-rb"><b></b></i><span>Roblox</span></button>
+          <button type="button" class="qt" data-url="https://www.twitch.tv/"><i class="qi qi-tw"><svg viewBox="0 0 24 24"><path d="M5 4h14v10l-4 4h-3l-2 2H8v-2H5z"/></svg></i><span>Twitch</span></button>
+          <button type="button" class="qt qt-add" id="qt-add"><i class="qi"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></i><span>Add</span></button>
+        </div>
+
+        <!-- Dashboard cards -->
+        <div class="dash" id="dash">
+          <section class="dcard" aria-labelledby="dq-t">
+            <header><svg viewBox="0 0 24 24"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg><h2 id="dq-t">Quick Access</h2><button type="button" class="dlink" id="dq-manage">Manage ›</button></header>
+            <div class="dq-grid" id="dq-grid"></div>
+          </section>
+          <section class="dcard" aria-labelledby="dg-t">
+            <header><svg><use href="#i-gamepad"/></svg><h2 id="dg-t">Popular Games</h2><button type="button" class="dlink" id="dg-all">See All ›</button></header>
+            <div class="dg-grid" id="dg-grid"></div>
+          </section>
+          <section class="dcard dnews" aria-labelledby="dn-t">
+            <header><svg viewBox="0 0 24 24"><path d="M4 10v4h3l5 4V6L7 10zM16 9a4 4 0 0 1 0 6"/></svg><h2 id="dn-t">HALO News</h2></header>
+            <div class="dn-body">
+              <div class="dn-text">
+                <div class="dn-item"><b>Connection self-test</b><span>One tap checks Wisp, the Worker fallback, Google and YouTube.</span></div>
+                <div class="dn-item"><b>Smarter server picking</b><span>Wisp servers are now chosen by measured latency, with better recovery on mobile networks.</span></div>
+              </div>
+              <button type="button" class="dn-more" id="dn-more">Read More ›</button>
+            </div>
+          </section>
+        </div>
+
+        <section class="dstats" aria-label="Statistics">
+          <header><svg viewBox="0 0 24 24"><path d="M5 20V10M12 20V4M19 20v-7"/></svg><h2>Statistics</h2></header>
+          <div class="dstats-grid">
+            <div><small>Pages Loaded</small><b id="st-pages">0</b></div>
+            <div><small>Requests (this session)</small><b id="st-requests">0</b></div>
+            <div><small>Session Time</small><b id="st-time">0m</b></div>
+          </div>
+        </section>
+
+        <!-- Action pills -->
+        <div class="action-pills" aria-label="Quick actions">
+          <button type="button" class="action-pill" id="home-aboutblank" title="Open current page in about:blank"><span>Open in About:Blank</span>
+          </button>
+          <button type="button" class="action-pill" id="home-wallpapers" title="Wallpapers & Live OS"><span>Wallpapers &amp; Live OS</span>
+          </button>
+          <button type="button" class="action-pill" id="home-upload" title="Upload a custom wallpaper"><span>Upload Picture</span>
+          </button>
+          <button type="button" class="action-pill" id="home-lowdetail" title="Toggle low detail mode"><span id="lowdetail-label">Low Detail Mode: Off</span>
+          </button>
+        </div>
+
         <div class="favs" id="favs" aria-label="Favorites"></div>
 
         <!-- Connection / engine report (collapsed) -->
@@ -233,9 +292,22 @@
               <dt>Backend</dt><dd id="rep-wisp">Checking…</dd>
               <dt>Pages opened</dt><dd id="rep-pages">0</dd>
               <dt>People online</dt><dd id="rep-online">—</dd>
+              <dt>Active requests</dt><dd id="rep-active">0</dd>
+              <dt>Routes used</dt><dd id="rep-routes">—</dd>
+              <dt>Last error</dt><dd id="rep-lasterr">None</dd>
             </dl>
+            <details class="report-recent" id="rep-recent-box">
+              <summary>Recent requests</summary>
+              <ol id="rep-recent"><li>Nothing yet. Open a page.</li></ol>
+            </details>
+            <ol class="selftest" id="rep-selftest-out" hidden></ol>
             <p class="report-note" id="rep-note" hidden></p>
-            <button class="btn ghost" id="rep-retry" hidden>Retry engine</button>
+            <div class="report-actions">
+              <button class="btn ghost" id="rep-retry" hidden>Retry engine</button>
+              <button class="btn ghost" id="rep-engine-switch">Switch engine</button>
+              <button class="btn ghost" id="rep-copy">Copy diagnostics</button>
+              <button class="btn" id="rep-selftest">Run self-test</button>
+            </div>
           </div>
         </section>
 
@@ -246,58 +318,13 @@
           <span id="status-chip-text">Starting</span>
         </div>
 
+        <time class="home-clock" id="home-clock" aria-hidden="true"></time>
         <button class="customize" id="customize"><svg><use href="#i-pencil"/></svg><span>Customize</span></button>
       </section>
       <section id="movies" class="movies hidden" aria-label="HALO Cinema"><iframe id="cinema-frame" title="HALO Cinema" allow="autoplay *; encrypted-media *; fullscreen *; picture-in-picture *; clipboard-write *"></iframe></section>
       <section id="ai" class="ai-view hidden" aria-label="HALO AI"><iframe id="ai-frame" title="HALO AI" allow="microphone *; display-capture *; clipboard-write *; fullscreen *; autoplay *; encrypted-media *"></iframe></section>
       <section id="chat" class="chat-view hidden" aria-label="HALO Chat"><iframe id="chat-frame" title="HALO Chat" allow="clipboard-write *; autoplay *"></iframe></section>
-      <section id="games" class="games hidden" aria-label="Game library">
-        <div class="games-hero">
-          <div class="games-hero-glow" aria-hidden="true"></div>
-          <div class="games-kicker"><span class="games-kicker-dot"></span> HALO ARCADE</div>
-          <div class="games-title-row">
-            <div class="games-title-copy">
-              <h1>Game Library</h1>
-              <p>Tens of thousands of games, one tap away. Pick a title and play instantly, no downloads and no sign-up.</p>
-              <div class="games-badges">
-                <span class="gbadge" id="games-stat-count">77,000+ games</span>
-                <span class="gbadge" id="games-stat-sources">Hundreds of collections</span>
-                <span class="gbadge">Plays in your browser</span>
-                <button type="button" class="gfree" id="games-free" aria-expanded="false" aria-controls="games-free-panel"><svg><use href="#i-sparkle"/></svg><span>How is this free?</span><svg class="gfree-chev"><use href="#i-chevron"/></svg></button>
-              </div>
-            </div>
-            <div class="games-hero-mark" aria-hidden="true"><svg><use href="#i-gamepad"/></svg></div>
-          </div>
-          <div class="games-free-panel" id="games-free-panel" hidden>
-            <div class="gfree-card"><b>Community-made</b><span>Every game comes from public collections of browser games. HALO indexes them in one place, so there is nothing to buy and no account to make.</span></div>
-            <div class="gfree-card"><b>Runs on your device</b><span>Games load straight into your browser tab and run there. Your own device does the work, so there are no servers to rent for gameplay.</span></div>
-            <div class="gfree-card"><b>Light to host</b><span>HALO is a small app on a free-tier Cloudflare Worker. It only serves the catalogue and the proxy, which keeps running costs close to zero.</span></div>
-          </div>
-        </div>
-        <div class="games-toolbar">
-          <div class="games-head">
-            <form class="omnibox" id="games-form" autocomplete="off">
-              <svg class="lead"><use href="#i-search"/></svg>
-              <input id="games-q" type="search" spellcheck="false" placeholder="Search 77,000+ games…" aria-label="Search games">
-              <kbd class="games-kbd" aria-hidden="true">/</kbd>
-            </form>
-            <label class="games-select"><span>Sort</span><select id="games-sort" aria-label="Sort games"><option value="popular">Popular</option><option value="az">A to Z</option></select></label>
-            <label class="games-select games-source-wrap"><span>Collection</span><select id="games-source" aria-label="Source"></select></label>
-          </div>
-          <div class="chips" id="games-chips" role="group" aria-label="Filter">
-            <button class="chip" data-mode="all" aria-pressed="true">All</button>
-            <button class="chip" data-mode="favs" aria-pressed="false">Favorites</button>
-            <button class="chip" data-mode="recent" aria-pressed="false">Recent</button>
-            <span class="chips-sep" aria-hidden="true"></span>
-            <span class="chips-dyn" id="games-genres" role="presentation"></span>
-          </div>
-          <div class="games-meta-row"><div class="games-meta" id="games-meta" role="status" aria-live="polite"></div><span class="games-meta-hint">Select a title to launch</span></div>
-        </div>
-        <section class="games-shelf" id="games-shelf" hidden></section>
-        <div class="games-grid" id="games-grid"></div>
-        <div class="games-empty" id="games-empty" hidden></div>
-        <button class="btn ghost games-more" id="games-more" hidden>Show more games</button>
-      </section>
+
       <div class="proxy-fail" id="proxy-fail" role="alert" hidden>
         <div class="pf-text"><b id="pf-title"></b><span id="pf-hint"></span></div>
         <div class="pf-actions">
@@ -355,7 +382,10 @@
   </div>
 
   <script defer src="/js/wisp-picker.js"></script>
+  <script defer src="/js/hybrid-transport.js"></script>
   <script defer src="/js/silk.js"></script>
   <script type="module" src="/js/app.js"></script>
+  <a href="/os" target="_top" style="position:fixed;left:16px;bottom:16px;z-index:50;padding:10px 18px;border-radius:99px;background:#151411;color:#f6e2a4;text-decoration:none">HALO OS</a>
+  <a href="/casino" style="position:fixed;right:16px;bottom:16px;z-index:50;padding:10px 18px;border-radius:99px;background:linear-gradient(110deg,#a67c24,#f6e2a4,#b88d2e);color:#171003;font-weight:600;text-decoration:none">Casino</a>
 </body>
 </html>

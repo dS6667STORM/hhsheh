@@ -1,0 +1,54 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Files</title>
+<style>body{margin:0;font:14px system-ui;background:#161513;color:#eee}nav,.bar{display:flex;flex-wrap:wrap;gap:6px;padding:8px;border-bottom:1px solid #333}button,input,select{font:inherit;color:inherit;background:#24221e;border:1px solid #4a4333;border-radius:6px;padding:6px 10px}
+#list{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px;padding:10px}#list.rows{grid-template-columns:1fr}#list button.on{border-color:#f6e2a4;background:#4a3d18}#view{padding:10px;white-space:pre-wrap}#view img,#view video{max-width:100%}</style>
+<nav id="places"></nav>
+<div class="bar"><button data-a="up">↑ Up</button><button data-a="folder">New folder</button><button data-a="text">New text file</button><button data-a="import">Import</button><button data-a="open">Open</button><button data-a="rename">Rename</button><button data-a="copy">Copy</button><button data-a="cut">Move</button><button data-a="paste">Paste</button><button data-a="delete">Delete</button><button data-a="save">Download</button></div>
+<div class="bar"><input id="q" type="search" placeholder="Search all files"><select id="sort"><option value="name">Sort by name</option><option value="time">Newest first</option></select><button data-a="layout">Grid / list</button></div>
+<small style="padding:8px;display:block">Files here are stored inside this browser only. Import makes a copy; your device’s originals are not touched.</small>
+<div id="list"></div><div id="view"></div><input id="pick" type="file" multiple hidden>
+<script src="/js/icons.js"></script>
+<script>
+const $=s=>document.querySelector(s),ROOTS=["Desktop","Documents","Downloads","Pictures","Music","Videos"];
+let db,all=[],cwd="Documents",sel=null,clip=null;
+const req=r=>new Promise((y,n)=>{r.onsuccess=()=>y(r.result);r.onerror=()=>n(r.error)});
+const store=()=>db.transaction("n","readwrite").objectStore("n");
+const put=x=>req(store().put(x)),kids=id=>all.filter(x=>x.parent===id);
+const add=(name,extra)=>put({id:crypto.randomUUID(),parent:cwd,name,time:Date.now(),...extra});
+async function remove(x){for(const c of kids(x.id))await remove(c);await req(store().delete(x.id))}
+async function clone(x,parent){const id=crypto.randomUUID();await put({...x,id,parent,time:Date.now()});for(const c of kids(x.id))await clone(c,id)}
+const inside=(id,top)=>{while(id){if(id===top)return true;id=all.find(x=>x.id===id)?.parent}return false};
+async function load(){all=await req(store().getAll());draw()}
+function draw(){
+  const q=$("#q").value.toLowerCase(),by=$("#sort").value;
+  let items=q?all.filter(x=>x.name.toLowerCase().includes(q)):cwd==="Recent"?[...all].filter(x=>!x.dir).sort((a,b)=>b.time-a.time).slice(0,20):kids(cwd);
+  if(cwd!=="Recent")items.sort((a,b)=>b.dir-a.dir||(by==="name"?a.name.localeCompare(b.name):b.time-a.time));
+  $("#list").replaceChildren(...items.map(x=>{const b=document.createElement("button");b.innerHTML=haloIcon(x.dir?"Folder":"File",28)+"<br>";b.append(x.name);b.className=sel===x?"on":"";b.onclick=()=>{if(sel===x)return open(x);sel=x;draw()};return b}));
+  if(!items.length)$("#list").textContent="Nothing here yet.";
+}
+async function open(x){
+  const v=$("#view");v.textContent="";
+  if(x.dir){cwd=x.id;sel=null;$("#q").value="";return draw()}
+  const t=x.data.type;
+  if(/^(image|video|audio)\//.test(t)){const e=document.createElement(t.startsWith("image")?"img":t.split("/")[0]);e.src=URL.createObjectURL(x.data);e.controls=true;v.append(e)}
+  else if(t.startsWith("text")||t==="application/json"){const a=document.createElement("textarea");a.style.cssText="width:100%;height:220px;background:#0c0b0a;color:#eee";a.value=await x.data.text();a.onchange=()=>{x.data=new Blob([a.value],{type:t});x.time=Date.now();put(x)};v.append(a)}
+  else v.textContent="No preview for this file type. Use Download.";
+}
+const acts={
+  up(){cwd=all.find(x=>x.id===cwd)?.parent||(ROOTS.includes(cwd)?cwd:"Documents");sel=null},
+  async folder(){const n=prompt("Folder name");if(n)await add(n,{dir:1})},
+  async text(){const n=prompt("File name","note.txt");if(n)await add(n,{dir:0,data:new Blob([""],{type:"text/plain"})})},
+  import(){$("#pick").click()},
+  open(){if(sel)open(sel)},
+  async rename(){const n=sel&&prompt("New name",sel.name);if(n){sel.name=n;await put(sel)}},
+  copy(){if(sel)clip={id:sel.id}},cut(){if(sel)clip={id:sel.id,cut:true}},
+  async paste(){const x=clip&&all.find(a=>a.id===clip.id);if(!x||cwd==="Recent"||inside(cwd,x.id))return;if(clip.cut){x.parent=cwd;await put(x);clip=null}else await clone(x,cwd)},
+  async delete(){if(sel&&confirm("Delete "+sel.name+"?")){await remove(sel);sel=null}},
+  save(){if(sel&&!sel.dir){const a=document.createElement("a");a.href=URL.createObjectURL(sel.data);a.download=sel.name;a.click()}},
+  layout(){$("#list").classList.toggle("rows")}
+};
+for(const b of document.querySelectorAll("[data-a]"))b.onclick=async()=>{try{await acts[b.dataset.a]();await load()}catch(e){alert("That didn’t work: "+e.message)}};
+for(const n of[...ROOTS,"Recent"]){const b=document.createElement("button");b.textContent=n;b.onclick=()=>{cwd=n;sel=null;$("#q").value="";draw()};$("#places").append(b)}
+$("#q").oninput=$("#sort").onchange=draw;
+$("#pick").onchange=async e=>{for(const f of e.target.files)await add(f.name,{dir:0,data:f});e.target.value="";load()};
+const o=indexedDB.open("halo-files",1);o.onupgradeneeded=()=>o.result.createObjectStore("n",{keyPath:"id"});req(o).then(d=>{db=d;load()});
+</script>

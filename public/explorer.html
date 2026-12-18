@@ -1,0 +1,10 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>File Explorer</title>
+<style>*{box-sizing:border-box;margin:0}body{font:14px "Segoe UI",system-ui,sans-serif;color:#eef1ff;background:#0a1033;height:100vh;display:grid;grid-template:52px 1fr/170px 1fr}header{grid-column:1/-1;display:flex;gap:10px;align-items:center;padding:0 14px;border-bottom:1px solid #ffffff18}header div{flex:1;background:#ffffff0f;border-radius:99px;padding:7px 14px}input{font:inherit;color:#fff;background:#ffffff0f;border:0;border-radius:99px;padding:8px 14px;width:36%}nav{border-right:1px solid #ffffff18;padding:10px;overflow:auto}button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;border-radius:8px}button:hover{background:#ffffff18}nav button{display:block;width:100%;text-align:left;padding:7px 10px}nav button:first-child{background:#1746c4}main{display:grid;grid-template-columns:repeat(auto-fill,minmax(90px,1fr));align-content:start;gap:14px;padding:18px;overflow:auto}main b{display:grid;place-items:center;width:56px;height:48px;margin:0 auto 6px;border-radius:10px;font-size:26px}main button{padding:8px 0}[hidden]{display:none}</style>
+<header><span>← → ↑</span><div>⌂ Home</div><input id="q" placeholder="Search files…" aria-label="Search files"></header><nav></nav><main></main>
+<script>
+const items=[["Desktop","▭","#2f8bff","Files"],["Documents","≡","#8f9bc4","Files"],["Downloads","↓","#17a673","Files"],["Pictures","▲","#2aa7e0","Files"],["Music","♫","#d6336c","Music"],["Videos","▶","#8b46e8","Cinema"],["Games","✚","#6d4aff","Games"],["Apps","▦","#1c6fe8","Browser"]];
+const make=(box,html,app)=>{const b=document.createElement("button");b.innerHTML=html;b.onclick=()=>parent.haloOS?.open(app);document.querySelector(box).append(b)};
+make("nav","⌂ Home","Explorer");
+for(const [n,g,c,a] of items){make("nav",g+" "+n,a);make("main",`<b style="background:${c}">${g}</b>${n}`,a)}
+q.oninput=()=>{for(const b of document.querySelector("main").children)b.hidden=!b.textContent.toLowerCase().includes(q.value.toLowerCase())};
+</script></html>

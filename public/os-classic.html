@@ -1,0 +1,113 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>HALO OS</title>
+<style>
+:root{--dock:66px}
+*{box-sizing:border-box;margin:0}html,body{height:100%;overflow:hidden}
+body{font:14px "Segoe UI",system-ui,sans-serif;color:#fff;background:radial-gradient(120% 60% at 80% 110%,#8a6a2acc,#0000 60%),radial-gradient(90% 70% at 10% -10%,#31405c,#0000 65%),linear-gradient(160deg,#141a26,#0d0b09);user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:manipulation;overscroll-behavior:none}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;border-radius:6px}button:hover{background:#ffffff1f}
+button:focus-visible,input:focus-visible{outline:2px solid #d9b45b;outline-offset:2px}
+[hidden]{display:none!important}
+#desk{height:100%}
+img{-webkit-user-drag:none;user-drag:none} /* icons are images: without this a title-bar drag can turn into a native image drag and the browser cancels it */
+i{display:block;font-style:normal;font-size:32px;color:#f6e2a4}
+
+#icons{display:flex;flex-direction:column;flex-wrap:wrap;gap:8px;padding:12px;height:calc(100% - var(--dock));width:max-content}
+#icons button{width:84px;height:84px;text-shadow:0 1px 4px #000;transition:transform .12s}#icons button:hover{transform:translateY(-3px)}
+
+/* windows */
+.win{position:fixed;display:flex;flex-direction:column;min-width:300px;min-height:220px;background:#1c1b19;border:1px solid #ffffff2b;border-radius:12px;overflow:hidden;box-shadow:0 20px 50px #000a;animation:in .18s ease-out}
+.win.max{inset:0 0 var(--dock)!important;width:auto!important;height:auto!important;border-radius:0}
+.win.snap{border-radius:8px}
+.bar{display:flex;align-items:center;padding-left:12px;height:34px;flex:none;cursor:move;touch-action:none;background:linear-gradient(#34322e,#232220);border-bottom:1px solid #000}.bar span{flex:1;display:flex;align-items:center;gap:6px}
+.bar button{width:44px;height:34px;border-radius:0}.bar .c:hover{background:#c42b1c}
+iframe{flex:1;border:0;width:100%;background:#000}.drag iframe{pointer-events:none}.drag,.drag *{cursor:grabbing}
+@keyframes in{from{opacity:0;transform:scale(.94) translateY(14px)}}
+
+/* resize handles: eight, invisible, bigger under a finger */
+.rz{position:absolute;z-index:3;touch-action:none}
+.rz[data-d=n],.rz[data-d=s]{left:14px;right:14px;height:6px;cursor:ns-resize}
+.rz[data-d=e],.rz[data-d=w]{top:14px;bottom:14px;width:6px;cursor:ew-resize}
+.rz[data-d=n]{top:0}.rz[data-d=s]{bottom:0}.rz[data-d=e]{right:0}.rz[data-d=w]{left:0}
+.rz[data-d=ne],.rz[data-d=nw],.rz[data-d=se],.rz[data-d=sw]{width:14px;height:14px}
+.rz[data-d=ne]{top:0;right:0;cursor:nesw-resize}.rz[data-d=sw]{bottom:0;left:0;cursor:nesw-resize}
+.rz[data-d=nw]{top:0;left:0;cursor:nwse-resize}.rz[data-d=se]{bottom:0;right:0;cursor:nwse-resize}
+.win.max .rz{display:none}
+@media(pointer:coarse){
+  .rz[data-d=n],.rz[data-d=s]{height:14px;left:28px;right:28px}
+  .rz[data-d=e],.rz[data-d=w]{width:14px;top:28px;bottom:28px}
+  .rz[data-d=ne],.rz[data-d=nw],.rz[data-d=se],.rz[data-d=sw]{width:30px;height:30px}
+  .rz[data-d=se]::after{content:"";position:absolute;right:6px;bottom:6px;width:10px;height:10px;border-right:2px solid #ffffff66;border-bottom:2px solid #ffffff66;border-radius:0 0 4px 0}
+}
+
+/* snap preview while dragging a title bar to a screen edge */
+#snap{position:fixed;z-index:99999;border:2px solid #d9b45b99;background:#d9b45b22;border-radius:12px;pointer-events:none;opacity:0;transition:opacity .12s,left .12s,top .12s,width .12s,height .12s}
+#snap.on{opacity:1}
+
+/* taskbar */
+footer{position:fixed;inset:auto max(8px,env(safe-area-inset-right)) max(6px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));height:54px;display:flex;align-items:center;justify-content:center;gap:4px;background:#151411e8;-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);border:1px solid #ffffff2e;border-radius:16px;box-shadow:0 10px 30px #0008;z-index:100000}
+footer button{min-width:42px;height:42px;font-size:20px;color:#f6e2a4}
+#tasks button{position:relative;transition:transform .12s}#tasks button:hover{transform:translateY(-4px)}
+#tasks .open::after{content:"";position:absolute;left:50%;bottom:2px;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:#f6e2a499}
+footer .on{border-bottom:3px solid #d9b45b;background:#ffffff14}#tasks .on::after{display:none}
+#clock{position:absolute;right:12px;text-align:right;font-size:12px}
+#menu{position:fixed;bottom:calc(var(--dock) + 4px);left:50%;translate:-50%;width:min(360px,94vw);padding:16px;display:grid;grid-template-columns:repeat(3,1fr);gap:8px;background:#201e1af5;border:1px solid #ffffff24;border-radius:16px;box-shadow:0 20px 60px #000a;z-index:100000}#menu button{padding:12px 0}
+
+/* right-click / long-press menu */
+#ctx{position:fixed;z-index:100001;min-width:220px;padding:6px;display:flex;flex-direction:column;background:#201e1a;border:1px solid #ffffff24;border-radius:10px;box-shadow:0 20px 60px #000a}
+#ctx button{text-align:left;padding:10px 12px;border-radius:6px;white-space:nowrap}
+
+/* lock screen */
+#lock{position:fixed;inset:0;z-index:200000;display:flex;flex-direction:column;gap:12px;align-items:center;justify-content:center;background:#050505f2;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+.lock-time{font:300 84px system-ui;color:#f6e2a4}.lock-date{opacity:.8}
+#lock input{width:min(240px,80vw);padding:10px 14px;font-size:18px;text-align:center;letter-spacing:.2em;color:#fff;background:#ffffff14;border:1px solid #ffffff33;border-radius:10px;user-select:text;-webkit-user-select:text}
+#lock button{padding:10px 26px;background:#d9b45b26;border:1px solid #d9b45b66;border-radius:10px;color:#f6e2a4}#lock button:disabled{opacity:.4;cursor:default}
+#lock div[role=alert]{min-height:1.2em;color:#ff9b8f}#lock small{opacity:.6}
+
+@media(max-width:700px){.win{inset:0 0 var(--dock)!important;width:auto!important;height:auto!important}.rz{display:none}#clock{display:none}}
+
+/* HALO OS 8 */
+body{background:#050a24}
+#icons{display:grid;grid-template-columns:repeat(5,88px);grid-auto-rows:92px;align-content:start;overflow:auto;width:max-content;max-width:100%}
+i{display:grid;place-items:center;height:46px}
+.tile{display:inline-grid;place-items:center;width:var(--s);height:var(--s);border-radius:28%;font:700 calc(var(--s)*.55)/1 system-ui;color:#fff;vertical-align:middle}
+.win{background:#0c1236f2;border-color:#8ea2ff55}.bar{background:#121a45;border-color:#8ea2ff33}
+footer{inset:auto 0 0 0;height:calc(60px + env(safe-area-inset-bottom));padding:0 12px env(safe-area-inset-bottom);justify-content:flex-start;background:#0a1033e0;border-width:1px 0 0;border-radius:0;color:#fff}
+footer button{color:#dfe5ff}footer .on{border-color:#4d8dff}
+#find,#q{color:#fff;background:#ffffff12;border:1px solid #ffffff22;border-radius:99px;padding:9px 16px;font:inherit;user-select:text;-webkit-user-select:text}
+#find{width:210px;margin:0 10px}
+#tray{margin-left:auto;font-size:13px!important;padding:0 10px}#clock{position:static;margin-left:8px}
+#menu{left:10px;translate:none;display:block;width:min(440px,calc(100vw - 20px));max-height:calc(100% - var(--dock) - 16px);overflow:auto;background:#0a1033f2!important;border-color:#8ea2ff44}
+#q{width:100%;margin-bottom:12px}
+#grid{display:grid;grid-template-columns:repeat(5,1fr);gap:4px}#grid button{padding:8px 0;font-size:12px}
+#power{display:flex;justify-content:space-between;border-top:1px solid #ffffff1f;margin-top:12px;padding-top:8px}#power button{padding:8px 14px}
+#quick{position:fixed;right:10px;bottom:calc(var(--dock) + 4px);width:min(320px,calc(100vw - 20px));padding:12px;display:grid;grid-template-columns:repeat(3,1fr);gap:8px;background:#0a1033f2;border:1px solid #8ea2ff44;border-radius:16px;z-index:100000}
+#quick button{min-height:64px;background:#ffffff10;font-size:12px}#quick button[aria-pressed=true]{background:#2458d8}
+#quick label,#quick small{grid-column:1/-1}#quick input{width:100%}
+#dim,#night{position:fixed;inset:0;pointer-events:none;z-index:150000}#dim{background:#000;opacity:0}#night{background:#ff8a00;opacity:.14}
+#boot{position:fixed;inset:0;z-index:300000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:radial-gradient(60% 45% at 100% 100%,#1b3fb0aa,#0000),radial-gradient(50% 40% at 0 0,#14247a88,#0000),#030720;transition:opacity .5s}
+#boot.gone{opacity:0;pointer-events:none}
+#boot h1{font:700 clamp(40px,9vw,64px) "Segoe UI",system-ui;letter-spacing:.06em}#boot h1 span{color:#2f8bff}
+#boot .v{font-size:30px}
+#boot .load{width:min(300px,62vw);height:6px;margin-top:26px;border-radius:9px;background:#ffffff14;overflow:hidden}
+#boot .load div{height:100%;border-radius:9px;background:linear-gradient(90deg,#6a2cff,#2f9bff);animation:load 2.8s ease-in-out both}
+@keyframes load{from{width:0}to{width:100%}}
+#boot small{position:absolute;bottom:calc(24px + env(safe-area-inset-bottom));opacity:.75;letter-spacing:.08em}
+@media(max-width:700px){#icons{grid-template-columns:repeat(4,1fr);width:auto}#find{display:none}#clock{display:block;font-size:11px}}
+.head{display:flex;justify-content:space-between;align-items:center;margin:6px 4px}.head button{padding:4px 8px;font-size:12px}
+#menu{width:min(550px,calc(100vw - 20px))}#grid:not(.all) button:nth-child(n+11):not(.hit){display:none}
+#rec{display:grid;grid-template-columns:1fr 1fr;gap:8px}#rec button{text-align:left;padding:10px}#rec small{display:block;opacity:.6}
+#tasks,#pins{display:flex;gap:6px}#start{font-size:0;width:48px}#start::before{content:"";display:block;width:36px;height:22px;margin:auto;border:4px solid #8b6cff;border-left-color:#2f8bff;border-radius:50%;rotate:-28deg}#start>*{display:none}
+#quick{width:min(336px,calc(100vw - 20px))}
+#pins button>*,#tasks button>*{width:34px!important;height:34px!important;vertical-align:middle}#pins .tile,#tasks .tile{--s:34px!important}
+@media(max-height:760px){#rec,#rec+*,.head:nth-of-type(2){display:none}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style></head><body>
+<div id="boot" role="status"><h1>HALO <span>OS</span></h1><p>Dream. Explore. Do More.</p><div class="load"><div></div></div><small>Made by HALO</small></div>
+<div id="dim"></div><div id="night" hidden></div>
+<!-- #desk is made inert while the lock screen is up, so nothing behind it (including a frame that focuses itself) can take keystrokes -->
+<div id="desk"><div id="icons"></div><div id="menu" hidden><input id="q" type="search" placeholder="Search applications…" aria-label="Search applications"><div class="head"><b>Pinned</b><button id="all">All apps ›</button></div><div id="grid"></div><div class="head"><b>Recommended</b></div><div id="rec"><button data-app="Explorer">✦ Welcome to HALO OS<small>Get started</small></button><button data-app="Settings">☆ New features<small>Discover what’s new</small></button></div><div id="power"><button id="off">⏻ Power</button><button id="again">↻ Restart</button><button id="lockbtn">Lock</button></div></div><div id="quick" hidden></div><div id="snap"></div>
+<footer><button id="start" aria-label="Start"></button><input id="find" placeholder="Search…" aria-label="Search"><span id="pins"></span><span id="tasks"></span><button id="tray" aria-label="Quick settings">Settings ▴</button><div id="clock"></div></footer></div>
+<script src="/js/icons.js"></script>
+<script type="module" src="/js/os.js"></script>
+<script type="module" src="/js/os-shell.js"></script>
+<script type="module" src="/js/os-v8.js"></script>
+</body></html>
