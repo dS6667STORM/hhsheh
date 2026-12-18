@@ -1,3 +1,65 @@
+# Window manager rewrite, pinned engines, icon fallbacks (2026-12-14)
+**Checked: 228 unit tests pass (20 new), `npm run check -- --strict` is OK, a Wrangler dry-run builds, and 24 browser tests pass in headless Chromium (21 new in `test/e2e/os.e2e.mjs`, plus the existing smoke and phone tests). Each fix was checked by undoing it and watching its test fail. NOT checked: real iOS Safari or an actual iPad. The touch tests use Chromium's touch input; do one pass with your finger and Apple Pencil on the iPad before calling it done.**
+
+## Fixes
+1. **Engines are pinned.** `latest` is gone: bare-mux 2.1.9, ultraviolet 3.2.10, libcurl-transport 2.0.6, scramjet-controller 0.1.0 (Scramjet 2.1.0 comes in through it), wrangler 4.173.1, with a `package-lock.json`. These are byte-for-byte the bundles that were already in `public/`, so nothing changes today; it only stops the next deploy from changing them. `npm run update-engines` now ends with `npm run pin`. Note: bare-mux and ultraviolet are marked deprecated by their authors.
+2. **Snapped windows no longer slide under the taskbar.** Snap assumed a 52px taskbar; it is 66px. The dock height is now measured from the real taskbar (including the iPhone home-indicator inset) and shared by maximise, snap, and the CSS (`--dock`).
+3. **Touch resizing.** The old CSS `resize: both` handle does not exist on iOS Safari. Windows now have eight pointer-event resize handles (mouse, finger, Pencil); on touch screens they are bigger and the bottom-right corner shows a grip.
+4. **Window layout is remembered.** Open windows, their positions and sizes, snap or maximised state, which are minimised and the stacking order come back after a reload. Minimised windows do not load until you open them. Right-click (or long-press on touch) the desktop: **Reopen windows at startup** switches it off, **Tidy windows** re-cascades.
+5. **Windows stay reachable.** Dragging can no longer lose a window (120px always on screen, title bar above the taskbar); rotating or resizing the screen pulls windows back in and re-fits snapped ones.
+6. **The lock screen only appears at startup if you set a PIN.** It is still in the Start menu and right-click menu. PINs are now salted PBKDF2 (old PINs still work and upgrade themselves on next unlock), wrong guesses are slowed down after the second, and changing or removing a PIN asks for the current one. It is still a screen lock for the desktop in this browser, not account security.
+7. **The browser e2e tests were failing**: they opened `/`, which has redirected to `/os` since the desktop became the home page. They now use `/?standalone=1` (any query string skips the redirect, so that is also a bookmark for the plain browser).
+8. **Broken icons when the logo CDN is blocked.** `icons.js` falls back to `/img/icons/*.svg`, which were not in the project. `npm run icons` generates them from the existing line art and colours; `npm run check` now fails if one is missing.
+9. **Other bugs found by testing in a browser:** an app that focuses itself on load (Terminal) jumped in front of the window you opened last, and scrambled a restored layout; clicking from one app's frame straight into another never raised it (the browser sends no event for that, so focus is now also polled); a title-bar drag could turn into a native image drag once icons loaded; on the lock screen an app behind it could pull keyboard focus out of the PIN box (focus is now put back, and the desktop is inert while locked); lifting a finger after a long press clicked the menu item under it; Terminal said "HALO OS 0.3".
+
+## Also new
+- Snap preview while dragging to an edge, double-tap/double-click a title bar to maximise or restore, drag a maximised or snapped window to pull it loose, Escape and click-outside close the Start menu, running-app dots in the taskbar, Maximise button shows Restore when maximised.
+- Files: `public/js/os.js` (window manager), `os-layout.js` (pure geometry and saved-layout rules), `os-pin.js`, `os-store.js`, `os-shell.js` (replaces `os-extra.js`: wallpapers, themes, menu, lock), `os.html` (CSS merged, was duplicated), `scripts/build-icons.mjs`, `public/img/icons/*.svg`. Tests: `test/os-layout.test.mjs`, `test/os-pin.test.mjs`, `test/e2e/os.e2e.mjs`.
+- Run the browser tests with `npm i -D playwright && npx playwright install chromium && npm run test:e2e`.
+
+# Chat profiles, custom pictures, AI fixes (2026-12-13)
+**Checked: all 208 unit tests pass (6 new for profile pictures and image helpers), `npm run check` is OK, and the chat and AI pages load and run a full turn in a headless DOM (jsdom) with no script errors. NOT checked: a real browser (layout, the cropper's canvas), or a deployed Worker (real uploads). Open it on two devices once.**
+
+## Chat
+1. **Your own profile picture and banner.** Profile > Edit: upload a picture and a banner, drag and zoom to position them (square for the avatar, 3:1 for the banner), or keep a GIF animated (up to 1.5 MB). Still there: built-in avatars, colours and gradient banners. A **live preview card** updates as you type.
+   - Safety: the server only accepts a picture you uploaded yourself, for that purpose, and recognises it from its first bytes (PNG, JPEG, GIF, WebP; never SVG or HTML). Replacing or removing a picture deletes the old file. Profile pictures never expire while in use; unused uploads are swept after an hour. They can't be attached to chat messages.
+   - On-device room (when live chat is unreachable): pictures are kept as small data URLs, only you see them.
+2. **Bio.** Now 300 characters with a counter, shown on your card with **bold**, *italic* and links. Cards also show Owner / Verified / Bot chips, your banner and "member since".
+3. **Messages show who people are now.** Name, colour and picture update on old messages when someone changes their profile (like Discord), instead of freezing at what they were when they posted.
+4. **Quotes.** A line starting with `> ` becomes a quote block.
+5. **Bugs fixed:** bio/banner/pronouns were lost when you changed the owner key in the same save; messages typed while disconnected vanished silently (now a "reconnecting" notice); @mention autocomplete didn't work for names with spaces.
+- Files: `public/js/chat-img.js` (new), `chat-core.js`, `chat.js`, `src/chat-room.js`, `css/chat.css`. Tests: `test/chat-private.test.mjs`, `test/chat-img.test.mjs`.
+
+## AI
+- **Fixed a contradiction in the system prompt:** it told the model "you have no live web access" even when live search results were supplied. It now says that only when there are none.
+- **The "Harvard professor" expert instructions are now only added to hard questions.** Before, they were attached to every message, including simple ones, which padded short answers.
+- More phrases trigger automatic web search (release date, latest version, forecast, standings, "who is the current...").
+- Not changed: the AI is still built on free public models (Pollinations, LLM7, AI Horde), so answer quality is limited by those services. A free Groq or Gemini key in Settings is the biggest single upgrade.
+
+# New home screen (2026-12-12)
+Home now follows your mockup: brand header and green active Home in the sidebar (Home, Proxy, Games, Chat, Movies, AI, Links, Music), round search bar, shortcut tiles, Proxy Status card, Quick Access, Popular Games, HALO News, Statistics, Customize and a clock. Phones keep the compact home.
+- **Numbers are real, not the mockup's:** latency is the measured Wisp latency, Requests and the sparkline come from the live transport, Pages Loaded is a local lifetime count, Session Time is time since load. Download speed and total data are not measured, so they are not shown.
+- Popular Games tiles open the Games search for that title (coloured tiles, no cover art). Quick Access shows your favourites, or YouTube/Google/Discord if you have none.
+- The floating top bar and user pill are hidden on desktop and tablet (the sidebar covers them); the About:Blank / Wallpapers / Upload / Low Detail pills moved below the statistics.
+- Not copied from the mockup: the OS window frame (minimise/close buttons) and the browser tab strip, which belong to the window and not the page.
+
+# One-tap self-test (2026-12-12)
+Connection report > **Run self-test** checks, in about 30 seconds: Worker up, service worker, Wisp socket, Worker HTTP fallback, image path, then example.com, Google, YouTube and YouTube thumbnails through the real engine. It shows PASS/FAIL per step with timings and copies a full report (plus diagnostics) to the clipboard. `public/js/selftest.js`, 3 unit tests. **Never run against a deployed Worker: this is the first thing to tap on your phone.**
+
+# YouTube on phones (2026-12-12)
+YouTube worked on iPad but not phones. Likely cause: phones were sent to m.youtube.com (YouTube's mobile web app). That rewrite is now off by default (`localStorage halo:mobileYoutube` = "1" re-enables it). **Unconfirmed: needs a test on a real phone.**
+
+# Diagnostics, image caching, global rate limit (2026-12-12)
+Covers items 3, 4, 5, 7 and 8 of the follow-up list. **Unit-tested (196 passing) and the phone e2e test passes in Chromium; nothing here has run against a deployed Worker or a real site.**
+
+1. **Connection report.** Now also shows active requests, routes used (Wisp / Fallback / Images / Cached), last error, a "Recent requests" list (host, route, status, ms), **Switch engine** (opens Settings > Proxy & network) and **Copy diagnostics** (JSON you can paste into a bug report). Scramjet only; Ultraviolet has no counters.
+2. **Image caching, two layers.**
+   - *Browser (`hybrid-transport.js`)*: repeated images are kept in memory (30 min, 1 MB each, 16 MB total, never Range / private / no-store). **This is the layer that lowers your Worker request count.**
+   - *Worker (`fetch-proxy.js`)*: shared Cache API for anonymous public images up to 2 MB. This saves upstream fetches and latency, but a hit still reaches the Worker, so it does **not** lower the 100,000/day count. Never stored: requests with Cookie / Authorization / Range / conditional headers, responses that are private, no-store, Set-Cookie, Vary: Cookie, SVG, redirects, or without Content-Length. Turn off with `IMAGE_CACHE_DISABLED=1`.
+3. **Global rate limit.** `WISP_LIMITER` is now enabled in `wrangler.jsonc` (150 per 60 s per IP, same as `WISP_RATE_PER_MINUTE`). If `namespace_id` 1001 is taken on your account, change it. If the first deploy rejects the `unsafe` block, check the wrangler docs for the current `ratelimits` syntax.
+4. **Phone e2e.** `test/e2e/mobile.e2e.mjs` (iPhone 13 and Pixel 7 sizes, background and return, no sideways scroll). Emulation only; WebKit is used when installed, else Chromium.
+5. **Smoke test updated** to the current UI (`#home-input`, `#side-newtab`; forced clicks because the home screen animates). It passes in Chromium.
+
 # Chat: file uploads, direct messages, private channels, profile cards (2026-12-12)
 Built in the order you picked. **Checked in headless Chromium in the local-room mode only** (sidebar, dialogs, profile card, phone width, no page errors). The live WebSocket + upload path is covered by unit tests (the Durable Object runs against a fake storage, 163 passing) but **not run against a deployed Worker**: open it on two devices once.
 
