@@ -6,6 +6,8 @@ const required = [
   "public/sw.js",
   "public/js/app.js",
   "public/js/wisp-picker.js",
+  "public/js/hybrid-transport.js",
+  "public/js/selftest.js",
   "public/js/util.js",
   "public/js/proxy-health.js",
   "public/js/sw-isolation.js",
@@ -14,7 +16,6 @@ const required = [
   "public/js/wallpapers.js",
   "public/js/free-models.js",
   "public/js/games-core.js",
-  "public/js/games-ui.js",
   "public/games/index.json", // run `npm run games` to rebuild index + shards
   "public/games/shards/0.json",
   "public/js/cache-policy.js", // imported by sw.js: if it is missing the service worker fails to install
@@ -27,6 +28,10 @@ const required = [
   "public/controller/controller.sw.js",
   "public/libcurl/index.js",
 ];
+// Every local icon that icons.js falls back to must exist, or a blocked icon CDN leaves broken images (npm run icons).
+const iconsSrc = readFileSync(new URL("../public/js/icons.js", import.meta.url), "utf8");
+for (const m of iconsSrc.matchAll(/fallback:\s*"(\/img\/icons\/[\w-]+\.\w+)"/g)) required.push("public" + m[1]);
+for (const f of ["public/js/os.js", "public/js/os-shell.js", "public/js/os-layout.js", "public/js/os-pin.js", "public/js/os-store.js", "public/os-classic.html"]) required.push(f);
 const missing = required.filter((f) => !existsSync(new URL(`../${f}`, import.meta.url)));
 if (missing.length) {
   console.error("Missing files:\n" + missing.map((m) => " - " + m).join("\n"));
