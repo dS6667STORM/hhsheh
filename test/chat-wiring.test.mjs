@@ -38,5 +38,5 @@ test("every avatar preset and chat page asset exists", async () => {
   const core = await read("public/js/chat-core.js");
   const names = /AVATARS = \[(.*?)\]/.exec(core)[1].match(/"(\w+)"/g).map((s) => s.slice(1, -1)).filter(Boolean);
   for (const n of names) await readFile(new URL(`../public/img/chat/${n}.png`, import.meta.url));
-  for (const f of ["public/chat.html", "public/css/chat.css", "public/js/chat.js", "public/js/chat-art.js"]) await read(f);
+  for (const f of ["public/chat.html", "public/css/chat.css", "public/js/chat.js", "public/js/chat-art.js", "public/js/chat-img.js"]) await read(f);
 });

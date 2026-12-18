@@ -4,9 +4,9 @@ import { readFile, access } from 'node:fs/promises';
 
 const read = (p) => readFile(new URL(`../${p}`, import.meta.url), 'utf8');
 
-test('every element id that app.js and games-ui.js look up exists in index.html', async () => {
+test('every element id that app.js looks up exists in index.html', async () => {
   const html = await read('public/index.html');
-  const js = (await read('public/js/app.js')) + (await read('public/js/games-ui.js'));
+  const js = (await read('public/js/app.js'));
   const ids = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
   const used = new Set([...js.matchAll(/\$\("([^"]+)"\)/g)].map((m) => m[1]));
   for (const m of js.matchAll(/\$q\("#([^"]+)"\)/g)) used.add(m[1]);
@@ -39,8 +39,10 @@ test('worker has no hardcoded API credentials and survives an invalid Origin hea
   assert.match(worker, /try \{ originHost = origin \? new URL\(origin\)\.host : ""; \} catch/);
 });
 
-test('opening Games clears the Movies flag so the two panes cannot overlap', async () => {
-  assert.match(await read('public/js/app.js'), /tab\.games = true; tab\.movies = false;/);
+test('Games opens the PS5 Emu (the HALO game library page was removed)', async () => {
+  const app = await read('public/js/app.js');
+  assert.match(app, /top\.toggleApp\("files"\)/);
+  assert.doesNotMatch(app, /games-ui/);
 });
 
 test('Settings can switch between Scramjet and Ultraviolet and the choice is used at start-up', async () => {

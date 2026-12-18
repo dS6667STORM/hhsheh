@@ -58,8 +58,8 @@ test("the chat page offers Edit only on your own text and shows the (edited) mar
   assert.match(js, /m\.pid === S\.you\.pid && m\.text && !m\.embed\) row\("edit"/);
   assert.match(js, /t: "edit"/); assert.match(js, /case "edit": patchMsg/); assert.match(js, /\(edited\)/);
   assert.doesNotMatch(js, /S\.mic = !S\.mic/, "the mic button must not pretend to toggle a microphone");
-  assert.match(html, /id="btn-mic"[^>]*aria-disabled="true"/);
-  assert.match(js, /soon-tag/);
+  assert.match(html, /id="btn-mic"/);
+  assert.match(js, /voiceJoin/);
 });
 
 test("game-art re-checks every redirect hop against the block list", async () => {

@@ -40,7 +40,7 @@ test("sanitisers: channel names, file names, bio, image sniffing", () => {
   assert.equal(cleanFileName('a"b<c>.png'), "a_b_c_.png");
   assert.equal(cleanFileName("   "), "file");
   assert.ok(cleanFileName("n".repeat(200) + ".pdf").endsWith(".pdf") && cleanFileName("n".repeat(200) + ".pdf").length <= 80);
-  assert.equal(cleanBio("hi\n\nthere " + "z".repeat(300)).length, 120);
+  assert.equal(cleanBio("hi\n\nthere " + "z".repeat(400)).length, 300);
   assert.equal(sniffImage(PNG), "image/png");
   assert.equal(sniffImage(new Uint8Array([0xff, 0xd8, 0xff, 0xe0])), "image/jpeg");
   assert.equal(sniffImage(new TextEncoder().encode("<svg onload=alert(1)>")), "");
@@ -213,7 +213,7 @@ test("uploads: prepareUpload checks the sender, size, type, rate and trusts byte
   const a = await r.join("Nova");
   const secret = "Nova-secret-0123456789".padEnd(24, "x");
   const ok = await r.core.prepareUpload(secret, "pic.png", PNG.buffer);
-  assert.deepEqual({ ...ok, pid: undefined }, { pid: undefined, name: "pic.png", type: "image/png", size: 12 });
+  assert.deepEqual({ ...ok, pid: undefined }, { pid: undefined, name: "pic.png", type: "image/png", size: 12, kind: "" });
   assert.equal((await r.core.prepareUpload(secret, "evil.png", new TextEncoder().encode("<svg onload=alert(1)>").buffer)).type, "application/octet-stream");
   assert.equal((await r.core.prepareUpload(secret, "notes.txt", new TextEncoder().encode("hello").buffer)).type, "application/octet-stream");
   assert.equal((await r.core.prepareUpload(secret, "run.exe", new Uint8Array(5).buffer)).err, "blocked-type");
@@ -265,4 +265,57 @@ test("files in a DM are announced only to the DM", async () => {
   assert.equal(r.last(b, "msg").m.file.name, "a.pdf");
   assert.equal(r.last(b, "msg").m.file.img, false);
   assert.equal(r.last(c, "msg")?.m.file, undefined);
+});
+
+test("profile pictures: only your own upload, made for that purpose, and the old one is removed", async () => {
+  const r = room();
+  const a = await r.join("Nova"), b = await r.join("Mia");
+  const secretA = ("Nova-secret-0123456789").padEnd(24, "x");
+  // upload checks for a profile picture
+  assert.equal((await r.core.prepareUpload(secretA, "a.png", PNG.buffer, undefined, "avatar")).kind, "avatar");
+  assert.equal((await r.core.prepareUpload(secretA, "a.txt", new TextEncoder().encode("hello").buffer, undefined, "avatar")).err, "not-image");
+  assert.equal((await r.core.prepareUpload(secretA, "a.png", PNG.buffer, undefined, "wallpaper")).err, "bad-kind");
+  const rec = (id, pid, kind, extra = {}) => (r.store.f[id] = { id, pid, name: "x.png", type: "image/png", size: 12, ts: 1, used: "", kind, ...extra });
+  const pidA = a.info.pid, pidB = b.info.pid;
+  const id1 = "1".repeat(32), id2 = "2".repeat(32), id3 = "3".repeat(32), idB = "b".repeat(32);
+  rec(id1, pidA, "avatar"); rec(id2, pidA, "avatar"); rec(id3, pidA, "banner"); rec(idB, pidB, "avatar");
+  // somebody else's picture, or a banner used as an avatar, is refused
+  await r.core.handle(a, { t: "profile", avatar: "img:" + idB });
+  assert.equal(r.last(a, "you").you.avatar, "");
+  await r.core.handle(a, { t: "profile", avatar: "img:" + id3 });
+  assert.equal(r.last(a, "you").you.avatar, "");
+  // a made-up reference is refused too
+  await r.core.handle(a, { t: "profile", avatar: "img:" + "9".repeat(32) });
+  assert.equal(r.last(a, "you").you.avatar, "");
+  // own avatar works and is kept for good
+  await r.core.handle(a, { t: "profile", avatar: "img:" + id1, banner: "img:" + id3 });
+  const you = r.last(a, "you").you;
+  assert.equal(you.avatar, "img:" + id1); assert.equal(you.banner, "img:" + id3);
+  assert.equal(r.store.f[id1].used, "profile");
+  // replacing it deletes the old file; switching to a preset deletes it as well
+  await r.core.handle(a, { t: "profile", avatar: "img:" + id2 });
+  assert.ok(!r.store.f[id1] && r.store.f[id2]);
+  await r.core.handle(a, { t: "profile", avatar: "nova", banner: "" });
+  assert.equal(r.last(a, "you").you.avatar, "nova"); assert.ok(!r.store.f[id2] && !r.store.f[id3]);
+  // a profile picture can never be attached to a chat message
+  rec(id1, pidA, "avatar");
+  await r.core.handle(a, { t: "msg", ch: "general", text: "hi", file: id1 });
+  assert.equal(r.last(a, "err").code, "bad-file");
+  // whois shows the picture to other people
+  await r.core.handle(a, { t: "profile", avatar: "img:" + id1 });
+  await r.core.handle(b, { t: "whois", pid: pidA });
+  assert.equal(r.last(b, "whois").p.avatar, "img:" + id1);
+});
+
+test("profile pictures: the local room (no file store) accepts only small image data URLs", async () => {
+  const store = new MemoryStore(); const me = { got: [], gone: false, info: null, send(o) { this.got.push(o); } };
+  const core = new ChatCore({ store, peers: () => [me] });
+  await core.hello(me, { secret: "local-secret-0123456789", name: "Solo" });
+  const ok = "data:image/jpeg;base64,/9j/4AAQSkZJRg==";
+  await core.handle(me, { t: "profile", avatar: ok });
+  assert.equal(me.got.filter((o) => o.t === "you").pop().you.avatar, ok);
+  await core.handle(me, { t: "profile", avatar: "data:text/html;base64,PHNjcmlwdD4=" });
+  assert.equal(me.got.filter((o) => o.t === "you").pop().you.avatar, ok);
+  await core.handle(me, { t: "profile", avatar: "javascript:alert(1)" });
+  assert.equal(me.got.filter((o) => o.t === "you").pop().you.avatar, ok);
 });

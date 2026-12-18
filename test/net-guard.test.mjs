@@ -35,7 +35,7 @@ test("the Worker Wisp server uses the shared guard and sane flow-control default
   const wisp = fs.readFileSync(new URL("../src/wisp.js", import.meta.url), "utf8");
   assert.match(wisp, /import \{ blockedHost \} from "\.\/net-guard\.js"/);
   assert.doesNotMatch(wisp, /function blockedHost/);
-  assert.match(wisp, /env\.WISP_BUFFER \|\| "128"/);
+  assert.match(wisp, /int\(env\.WISP_BUFFER, 128\)/);
   const node = fs.readFileSync(new URL("../Deploy/wisp-node/server.mjs", import.meta.url), "utf8");
   assert.match(node, /process\.env\.WISP_BUFFER \|\| "128"/);
 });

@@ -12,9 +12,9 @@ test.afterEach(() => { globalThis.fetch = realFetch; store.clear(); });
 const req = (path) => new Request("https://halo.test" + path);
 
 test("only https links on the allowlisted image hosts are accepted", () => {
-  for (const ok of ["https://media0.giphy.com/media/x/giphy.gif", "https://i.giphy.com/x.gif", "https://i.imgur.com/a.png", "https://cdn.discordapp.com/a.webp"])
+  for (const ok of ["https://media0.giphy.com/media/x/giphy.gif", "https://i.giphy.com/x.gif", "https://i.imgur.com/a.png", "https://cdn.discordapp.com/a.webp", "https://media.tenor.com/a/b.gif"])
     assert.ok(safeMediaUrl(ok), ok);
-  for (const bad of ["http://media0.giphy.com/a.gif", "https://media0.giphy.com.evil.com/a.gif", "https://evil.com/media0.giphy.com/a.gif", "https://user:pw@media0.giphy.com/a.gif", "https://media.tenor.com/a/b.gif",
+  for (const bad of ["http://media0.giphy.com/a.gif", "https://media0.giphy.com.evil.com/a.gif", "https://evil.com/media0.giphy.com/a.gif", "https://user:pw@media0.giphy.com/a.gif", 
     "https://media0.giphy.com:8443/a.gif", "https://localhost/a.gif", "https://127.0.0.1/a.gif", "https://169.254.169.254/latest", "javascript:alert(1)", "https://giphy.com/a.gif", "", "not a url"])
     assert.equal(safeMediaUrl(bad), null, bad);
 });
@@ -55,8 +55,9 @@ test("image proxy streams real images with safe headers, never follows redirects
 });
 
 test("gif search says it is not configured without a key, and filters provider results to allowed hosts", async () => {
+  globalThis.fetch = async () => { throw new Error("offline"); };
   const none = await searchGifs(req("/api/chat/gifs?q=cat"), {}, ctx, deps);
-  assert.equal(none.status, 503); assert.equal((await none.json()).error, "gif-not-configured");
+  assert.equal(none.status, 502); // no Giphy key: falls back to Tenor, which fails here (offline)
 
   globalThis.fetch = async (u) => {
     assert.match(String(u), /api\.giphy\.com\/v1\/gifs\/search/); assert.match(String(u), /rating=pg/);
@@ -71,6 +72,5 @@ test("gif search says it is not configured without a key, and filters provider r
   const d = await r.json();
   assert.deepEqual(d.results.map((x) => x.id), ["1"]); assert.equal(d.source, "GIPHY");
 
-  // Tenor is intentionally unsupported (Giphy free sources only).
-  assert.equal(safeMediaUrl("https://media.tenor.com/a/b.gif"), null);
+  assert.ok(safeMediaUrl("https://media.tenor.com/a/b.gif")); // Tenor fallback host
 });
