@@ -1,7 +1,7 @@
 // GIFs for HALO Chat, served through this Worker so they load even where giphy.com is blocked.
 //   /api/chat/img?u=<url>  image proxy, restricted to a short allowlist of GIF/image hosts (never an open proxy)
 //   /api/chat/gifs?q=      search / trending via GIPHY_API_KEY only (free Giphy sources)
-import { safeMediaUrl, GIPHY_API_HOST } from "../public/js/allowlists.js";
+import { safeMediaUrl, GIPHY_API_HOST, TENOR_API_HOST } from "../public/js/allowlists.js";
 
 const MAX_BYTES = 8 * 1024 * 1024;
 const IMG_TYPES = /^image\/(gif|png|jpe?g|webp|avif)\b/i;
@@ -35,7 +35,6 @@ export async function proxyImage(request, ctx, { rateLimited, clientIp }) {
 export async function searchGifs(request, env, ctx, { rateLimited, clientIp }) {
   const url = new URL(request.url);
   // Giphy free API only
-  if (!env.GIPHY_API_KEY) return json({ error: "gif-not-configured" }, 503);
   if (rateLimited("gifq:" + clientIp(request), 60)) return json({ error: "Too many requests." }, 429, { "Retry-After": "60" });
   const q = (url.searchParams.get("q") || "").replace(/\s+/g, " ").trim().slice(0, 60);
   const cache = caches.default, key = new Request(`${url.origin}/api/chat/gifs?q=${encodeURIComponent(q.toLowerCase())}`);
@@ -43,6 +42,15 @@ export async function searchGifs(request, env, ctx, { rateLimited, clientIp }) {
   if (hit) return hit;
   let results = [];
   try {
+    if (!env.GIPHY_API_KEY) {
+      // No Giphy key configured: fall back to Tenor's public v1 key so GIF search just works.
+      const t = new URL(`https://${TENOR_API_HOST}/v1/${q ? "search" : "trending"}`);
+      t.searchParams.set("key", env.TENOR_API_KEY || "LIVDSRZULELA"); t.searchParams.set("limit", "24"); t.searchParams.set("contentfilter", "medium"); t.searchParams.set("media_filter", "minimal");
+      if (q) t.searchParams.set("q", q);
+      const td = await (await fetch(t)).json();
+      results = (td.results || []).map((g) => ({ id: String(g.id), url: g.media?.[0]?.gif?.url, preview: g.media?.[0]?.tinygif?.url || g.media?.[0]?.gif?.url, title: String(g.content_description || "").slice(0, 80) }));
+      throw 0;
+    }
     const u = new URL(`https://${GIPHY_API_HOST}/v1/gifs/${q ? "search" : "trending"}`);
     u.searchParams.set("api_key", env.GIPHY_API_KEY);
     u.searchParams.set("limit", "24");
@@ -56,9 +64,9 @@ export async function searchGifs(request, env, ctx, { rateLimited, clientIp }) {
       preview: g.images?.fixed_width_small?.url || g.images?.fixed_width?.url,
       title: String(g.title || "").slice(0, 80)
     }));
-  } catch { return json({ error: "GIF search failed." }, 502); }
+  } catch (e) { if (e !== 0) return json({ error: "GIF search failed." }, 502); }
   results = results.filter((r) => r.id && safeMediaUrl(r.url || "") && safeMediaUrl(r.preview || "")).slice(0, 24);
-  const out = Response.json({ results, source: "GIPHY" }, { headers: { "Cache-Control": "public, max-age=300" } });
+  const out = Response.json({ results, source: env.GIPHY_API_KEY ? "GIPHY" : "Tenor" }, { headers: { "Cache-Control": "public, max-age=300" } });
   ctx.waitUntil(cache.put(key, out.clone()));
   return out;
 }

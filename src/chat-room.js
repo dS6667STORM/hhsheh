@@ -70,7 +70,7 @@ class DoStore {
   async sweepFiles(now) {
     if (now - this.swept < 600_000) return; this.swept = now;
     const all = await this.s.list({ prefix: "fm:", limit: 500 });
-    for (const f of all.values()) if ((!f.used && now - f.ts > ORPHAN_MS) || now - f.ts > FILE_TTL_MS) await this.dropFile(f.id);
+    for (const f of all.values()) if (f.used === "profile" ? false : ((!f.used && now - f.ts > ORPHAN_MS) || now - f.ts > FILE_TTL_MS)) await this.dropFile(f.id);
   }
   meta(k) { return this.s.get("k:" + k); }
   setMeta(k, v) { return this.s.put("k:" + k, v); }
@@ -109,10 +109,11 @@ export class ChatRoom {
     if (len > this.uploadMax) return json({ error: "too-big", max: this.uploadMax }, 413);
     const bytes = await request.arrayBuffer();
     let name = ""; try { name = decodeURIComponent(request.headers.get("x-halo-name") || ""); } catch {}
-    const r = await this.core.prepareUpload(request.headers.get("x-halo-secret"), name, bytes);
+    const kind = request.headers.get("x-halo-kind") || "";
+    const r = await this.core.prepareUpload(request.headers.get("x-halo-secret"), name, bytes, Date.now(), kind);
     if (r.err) return json({ error: r.err, max: this.uploadMax }, r.status);
     const now = Date.now();
-    const rec = { id: randomHex(16), pid: r.pid, name: r.name, type: r.type, size: r.size, ts: now, used: "" };
+    const rec = { id: randomHex(16), pid: r.pid, name: r.name, type: r.type, size: r.size, ts: now, used: "", kind: r.kind || "" };
     await this.core.store.putFile(rec, bytes);
     this.ctx.waitUntil(this.core.store.sweepFiles(now).catch(() => {}));
     return json({ id: rec.id, name: rec.name, size: rec.size, type: rec.type, img: IMAGE_TYPES.includes(rec.type) });
@@ -133,7 +134,7 @@ export class ChatRoom {
     } });
   }
   async webSocketMessage(ws, raw) {
-    if (typeof raw !== "string" || raw.length > 4096) return;
+    if (typeof raw !== "string" || raw.length > 16384) return;
     let d; try { d = JSON.parse(raw); } catch { return; }
     const c = this.conn(ws);
     try { if (d?.t === "hello") await this.core.hello(c, d); else await this.core.handle(c, d); }

@@ -3,13 +3,17 @@
 // that Scramjet's transport uses. With WISP_ORIGIN set, /wisp/ is forwarded to that server;
 // otherwise the built-in Worker Wisp server (src/wisp.js) handles it.
 
-import { acceptWisp } from "./wisp.js";
+import { acceptWisp, isolateStats } from "./wisp.js";
+import { fetchProxy } from "./fetch-proxy.js";
+import { blockedHost } from "./net-guard.js";
 import { TMDB_IMAGE_HOST } from "../public/js/allowlists.js";
 
 // HALO Chat lives in one Durable Object (see src/chat-room.js and the CHAT binding in wrangler.jsonc).
 export { ChatRoom } from "./chat-room.js";
+export { Casino } from "./casino.js";
 import { proxyImage, searchGifs } from "./gif.js";
 import { gameArt } from "./game-art.js";
+import { aiSearch } from "./ai-search.js";
 
 const buckets = new Map(); // ip -> { count, resetAt }  (per isolate, best effort)
 
@@ -323,21 +327,36 @@ async function handleWisp(request, env) {
   return acceptWisp(env, request);
 }
 
+// HTTP fallback for Cloudflare-fronted sites (see src/fetch-proxy.js). Same origin and rate rules as /wisp/.
+async function handleFetchProxy(request, env, ctx) {
+  const url = new URL(request.url);
+  let originHost = "";
+  try { originHost = new URL(request.headers.get("Origin") || "").host; } catch {}
+  if (!originHost || !allowedHost(env, originHost, url.host)) return new Response("Forbidden origin", { status: 403 });
+  if (env.FETCH_PROXY_DISABLED === "1") return new Response("disabled", { status: 404 });
+  const limit = parseInt(env.FETCH_PROXY_RATE_PER_MINUTE || "1500", 10);
+  if (rateLimited("fp:" + clientIp(request), limit)) return new Response("Too many requests", { status: 429, headers: { "Retry-After": "60" } });
+  return fetchProxy(request, { blockedHost, ownHost: url.hostname, cache: env.IMAGE_CACHE_DISABLED === "1" ? null : caches.default, waitUntil: (p) => ctx.waitUntil(p) });
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (url.pathname.startsWith("/api/movies/")) return handleMoviesApi(request, env, ctx);
+    if (url.pathname.startsWith("/api/casino/")) return env.CASINO.get(env.CASINO.idFromName("halo-casino")).fetch(request);
     if (url.pathname === "/api/presence") return handlePresence(request, env, ctx);
     if (url.pathname === "/api/chat") return handleChat(request, env);
     if (url.pathname === "/api/chat/upload" || url.pathname.startsWith("/api/chat/file/")) return handleChatFile(request, env);
+    if (url.pathname === "/api/ai/search") return aiSearch(request, ctx, { rateLimited, clientIp });
     if (url.pathname === "/api/games/art") return gameArt(request, ctx, { rateLimited, clientIp });
     if (url.pathname === "/api/chat/img") return proxyImage(request, ctx, { rateLimited, clientIp });
     if (url.pathname === "/api/chat/gifs") return searchGifs(request, env, ctx, { rateLimited, clientIp });
+    if (url.pathname === "/fetch-proxy") return handleFetchProxy(request, env, ctx);
     if (url.pathname === "/wisp" || url.pathname.startsWith("/wisp/")) {
       return handleWisp(request, env);
     }
     if (url.pathname === "/healthz") {
-      return new Response(JSON.stringify({ ok: true, wisp: true, mode: env.WISP_ORIGIN ? "origin" : "builtin" }), {
+      return new Response(JSON.stringify({ ok: true, wisp: true, mode: env.WISP_ORIGIN ? "origin" : "builtin", isolate: { ...isolateStats, uptimeS: Math.round((Date.now() - isolateStats.startedAt) / 1000), note: "counters cover this Worker isolate only" } }), {
         headers: { "content-type": "application/json", "cache-control": "no-store" },
       });
     }
