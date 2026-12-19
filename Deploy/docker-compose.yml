@@ -1,0 +1,15 @@
+# Wisp backend for HALO BROWSER (run on any small VPS; put it behind TLS - see Caddyfile).
+# Node server (wisp-node/) replaces wisp-python: far faster under load. It blocks loopback/private
+# targets, including via DNS answers. Do not publish port 4200 publicly; Caddy fronts it.
+services:
+  wisp:
+    build: ./wisp-node
+    restart: unless-stopped
+    environment:
+      WISP_SHARED_SECRET: ${WISP_SHARED_SECRET:?Set WISP_SHARED_SECRET to a long random value}
+    ports:
+      - "127.0.0.1:4200:4200"
+    mem_limit: 1g
+    cpus: 2.0
+    ulimits:
+      nofile: 65536

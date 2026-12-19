@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>HALO Games</title>
+<style>
+:root{--g:#fff;--bg:#000;color-scheme:dark}*{box-sizing:border-box}
+body{margin:0;min-height:100vh;color:#fff;font:15px/1.4 "Segoe UI",system-ui,sans-serif;background:radial-gradient(ellipse at 20% -10%,#2a2a2e 0,transparent 55%),radial-gradient(ellipse at 100% 10%,#17171a 0,transparent 45%),var(--bg);background-attachment:fixed}
+header{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:18px;padding:14px 28px;background:#000000d0;backdrop-filter:blur(18px);border-bottom:1px solid #ffffff14}
+.brand{font-weight:800;letter-spacing:.12em;font-size:18px;display:flex;align-items:center;gap:10px}.brand i{width:26px;height:26px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff,#9a9a9a 55%,#222);box-shadow:0 0 18px #ffffff55}
+nav{display:flex;gap:4px}nav button,.chip{font:inherit;color:#a8a8a8;background:none;border:0;padding:8px 16px;border-radius:99px;cursor:pointer}nav button.on,.chip.on{color:#000;background:var(--g);font-weight:700}nav button:hover:not(.on),.chip:hover:not(.on){background:#ffffff18}
+#q{margin-left:auto;width:min(280px,35vw);background:#ffffff14;border:1px solid #ffffff22;border-radius:99px;color:#fff;padding:9px 16px;font:inherit}#q:focus{outline:2px solid var(--g)}
+#clock{color:#a8a8a8;font-variant-numeric:tabular-nums}
+main{padding:22px 28px 60px;max-width:1500px;margin:auto}
+#hero{position:relative;height:300px;border-radius:22px;overflow:hidden;display:flex;align-items:flex-end;padding:28px;margin-bottom:22px;box-shadow:0 20px 60px #0009;background-size:cover;background-position:center}
+#hero::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#000d,#0004 60%,transparent),linear-gradient(0deg,#000c,transparent 55%)}
+#hero>*{position:relative;z-index:1}#hero h1{margin:0 0 4px;font-size:38px}#hero p{margin:0 0 14px;color:#ccc;opacity:.8}
+.btn{font:inherit;border:0;border-radius:12px;padding:11px 24px;font-weight:700;cursor:pointer;background:var(--g);color:#000}.btn.alt{background:#ffffff22;color:#fff;margin-left:8px}.btn:focus-visible,.tile:focus-visible{outline:3px solid #fff;outline-offset:3px}
+h2{font-size:18px;margin:26px 0 12px;display:flex;align-items:center;gap:12px}.chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}.chip{background:#ffffff0f;padding:6px 14px;font-size:13px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:16px}
+.tile{position:relative;aspect-ratio:1/1;border-radius:16px;overflow:hidden;cursor:pointer;display:flex;flex-direction:column;justify-content:flex-end;padding:12px;border:1px solid #ffffff1a;background-size:cover;background-position:center;transition:transform .18s,box-shadow .18s;box-shadow:0 8px 24px #0007}
+.tile:hover,.tile:focus-visible{transform:scale(1.06);z-index:2;box-shadow:0 18px 44px #000b,0 0 0 2px var(--g),0 0 30px #ffffff40}
+.tile .lg{position:absolute;top:34%;left:0;right:0;text-align:center;font-size:44px;font-weight:800;opacity:.85;text-shadow:0 4px 18px #0008}
+.tile b{position:relative;display:block;font-size:14px;line-height:1.2;text-shadow:0 2px 8px #000}.tile small{position:relative;color:#bbb;opacity:.75;font-size:12px}
+.tile::after{content:"";position:absolute;inset:0;background:linear-gradient(0deg,#000d,transparent 60%)}.tile *{z-index:1}
+.fav{position:absolute;top:8px;right:8px;z-index:3;background:#0007;border:0;color:#fff;border-radius:50%;width:30px;height:30px;cursor:pointer;opacity:0;transition:.15s}.tile:hover .fav,.tile:focus-within .fav,.fav.on{opacity:1}.fav.on{color:#ff5d8f}
+#play{position:fixed;inset:0;z-index:20;background:#000;display:none;flex-direction:column}#play.on{display:flex}#bar{display:flex;align-items:center;gap:14px;padding:10px 18px;background:#000}#play iframe{flex:1;border:0;background:#000}
+.empty{opacity:.6;padding:30px 0}#hint{position:fixed;bottom:14px;right:22px;color:#888;opacity:.6;font-size:12px}
+@media(max-width:700px){header{flex-wrap:wrap;padding:12px 16px}#q{width:100%;order:5;margin:0}main{padding:16px}#hero{height:220px}#hero h1{font-size:28px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+#splash{position:fixed;inset:0;z-index:100;background:#000;display:grid;place-items:center;transition:opacity .7s;cursor:pointer}#splash.out{opacity:0;pointer-events:none}
+.orb{position:relative;width:180px;height:180px;display:grid;place-items:center}.orb::before{content:"";position:absolute;inset:0;border-radius:50%;background:conic-gradient(from 0deg,#fff0,#fff,#fff0 60%);animation:spin 1.4s linear infinite;-webkit-mask:radial-gradient(circle,#0000 62%,#000 63%);mask:radial-gradient(circle,#0000 62%,#000 63%)}
+.orb::after{content:"";position:absolute;inset:-60px;border-radius:50%;background:radial-gradient(circle,#ffffff55,#fff0 65%);animation:pulse 1.8s ease-in-out infinite}.orb i{width:96px;height:96px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff,#8c8c8c 60%,#1a1a1a);box-shadow:0 0 60px #ffffff66;animation:rise 1.2s ease both}
+#splash h1{position:absolute;bottom:22%;margin:0;font-size:15px;letter-spacing:.7em;font-weight:600;color:#fff;opacity:0;animation:fade 1s .9s ease forwards;text-indent:.7em}#splash small{position:absolute;bottom:12%;color:#777;font-size:12px;opacity:0;animation:fade 1s 1.4s ease forwards}
+@keyframes spin{to{transform:rotate(360deg)}}@keyframes pulse{50%{transform:scale(1.18);opacity:.6}}@keyframes rise{from{transform:scale(.2);opacity:0}}@keyframes fade{to{opacity:1}}
+</style></head><body>
+<div id="splash"><div class="orb"><i></i></div><h1>HALO GAMES</h1><small>Press any key to skip</small></div>
+<header><div class="brand"><i></i>HALO GAMES</div>
+<nav id="nav"><button data-t="home" class="on">Home</button><button data-t="all">All games</button><button data-t="fav">Favorites</button></nav>
+<input id="q" type="search" placeholder="Search games" aria-label="Search games"><span id="clock"></span></header>
+<main><section id="hero" hidden><div><h1 id="hn"></h1><p id="hg"></p><button class="btn" id="hp">▶ Play</button><button class="btn alt" id="hr">Surprise me</button></div></section>
+<div id="rows"></div><div class="chips" id="chips"></div><h2 id="title">All games <small id="meta"></small></h2><div class="grid" id="grid"></div><div class="empty" id="empty" hidden></div><div id="sent" style="height:1px"></div></main>
+<div id="play"><div id="bar"><button class="btn alt" id="back">← Back</button><b id="now"></b></div><iframe id="frame" allow="fullscreen *; autoplay *; gamepad *"></iframe></div>
+<div id="hint">Arrows / D-pad to move · Enter / A to play · Esc / B to go back</div>
+<script type="module">
+import { decodeIndex, applyShard, shardOf, searchGames, sortGames, hueOf } from "/js/games-core.js";
+const $ = (s) => document.querySelector(s), PAGE = 60;
+let list = [], index, tab = "home", genre = "", shown = 0, results = [];
+const store = (() => { try { return JSON.parse(localStorage.getItem("halo-games")) || {}; } catch { return {}; } })(); store.fav ||= []; store.recent ||= [];
+const save = () => { try { localStorage.setItem("halo-games", JSON.stringify(store)); } catch {} };
+const json = (u) => fetch(u).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); });
+const shards = new Map();
+const shard = (g) => g.copies ? Promise.resolve() : (shards.get(shardOf(g.id, index.shardSize)) || (() => { const k = shardOf(g.id, index.shardSize); const p = json(`/games/shards/${k}.json`).then((s) => applyShard(list, k, s, index.shardSize, index.sources)); shards.set(k, p); return p; })());
+const cache = {}, testImg = (u) => new Promise((ok) => { if (!u) return ok(""); if (u in cache) return ok(cache[u]); const im = new Image(); im.referrerPolicy = "no-referrer"; im.onload = () => ok((cache[u] = im.naturalWidth > 1 ? u : "")); im.onerror = () => ok((cache[u] = "")); im.src = u; });
+async function art(g) { try { await shard(g); } catch { return ""; } let u = await testImg(g.image); if (!u) { try { const r = await fetch("/api/games/art?u=" + encodeURIComponent(g.copies[0].url)); u = r.ok ? await testImg((await r.json()).image) : ""; } catch {} } return u; }
+const initials = (n) => { const w = n.match(/[A-Za-z0-9]+/g) || ["?"]; return (w.length > 1 ? w[0][0] + w[1][0] : w[0].slice(0, 2)).toUpperCase(); };
+const bg = (g) => `linear-gradient(145deg,hsl(${hueOf(g.name)} 60% 32%),hsl(${(hueOf(g.name) + 50) % 360} 60% 12%))`;
+const seen = new IntersectionObserver((es) => es.forEach(async (e) => { if (!e.isIntersecting) return; seen.unobserve(e.target); const u = await art(e.target._g); if (u) { e.target.style.backgroundImage = `url("${u.replace(/"/g, "%22")}")`; e.target.querySelector(".lg").hidden = true; } }), { rootMargin: "300px" });
+function tile(g) {
+  const t = document.createElement("div"); t.className = "tile"; t.tabIndex = 0; t._g = g; t.style.background = bg(g);
+  t.innerHTML = `<span class="lg"></span><b></b><small></small><button class="fav" tabindex="-1" aria-label="Favorite">♥</button>`;
+  t.querySelector(".lg").textContent = initials(g.name); t.querySelector("b").textContent = g.name; t.querySelector("small").textContent = g.genre || "Game";
+  const f = t.querySelector(".fav"); f.classList.toggle("on", store.fav.includes(g.name));
+  f.onclick = (e) => { e.stopPropagation(); const i = store.fav.indexOf(g.name); i < 0 ? store.fav.push(g.name) : store.fav.splice(i, 1); f.classList.toggle("on", i < 0); save(); if (tab === "fav") render(); };
+  t.onclick = () => launch(g); t.onkeydown = (e) => { if (e.key === "Enter") launch(g); };
+  seen.observe(t); return t;
+}
+async function launch(g) {
+  try { await shard(g); } catch { return; }
+  const url = g.copies?.[0]?.url; if (!url || !/^https:\/\//.test(url)) return alert("No playable link for this game.");
+  store.recent = [g.name, ...store.recent.filter((n) => n !== g.name)].slice(0, 20); save();
+  $("#now").textContent = g.name; $("#frame").src = "/?app=browser&go=" + encodeURIComponent(url); $("#play").classList.add("on"); $("#back").focus();
+}
+const close = () => { $("#play").classList.remove("on"); $("#frame").src = "about:blank"; if (tab === "home") renderRows(); };
+$("#back").onclick = close;
+const byName = (n) => list.find((g) => g.name === n);
+function hero(g) {
+  $("#hero").hidden = !g; if (!g) return; $("#hn").textContent = g.name; $("#hg").textContent = g.genre || "Featured game"; $("#hero").style.backgroundImage = bg(g);
+  $("#hp").onclick = () => launch(g); art(g).then((u) => { if (u && $("#hn").textContent === g.name) $("#hero").style.backgroundImage = `url("${u.replace(/"/g, "%22")}")`; });
+}
+function row(title, games) { if (!games.length) return; const h = document.createElement("h2"); h.textContent = title; const d = document.createElement("div"); d.className = "grid"; games.forEach((g) => d.append(tile(g))); $("#rows").append(h, d); }
+function renderRows() { $("#rows").replaceChildren(); row("Continue playing", store.recent.map(byName).filter(Boolean).slice(0, 6)); row("Your favorites", store.fav.map(byName).filter(Boolean).slice(0, 6)); }
+function render() {
+  const home = tab === "home", favs = tab === "fav";
+  $("#hero").hidden = !home || $("#hero").hidden && !list.length; $("#rows").hidden = !home; $("#chips").hidden = favs;
+  $("#title").firstChild.textContent = favs ? "Favorites " : $("#q").value ? "Search results " : home ? "Popular " : "All games ";
+  let r = favs ? store.fav.map(byName).filter(Boolean) : sortGames(searchGames(list, { q: $("#q").value }), "popular");
+  if (genre) r = r.filter((g) => g.genre === genre);
+  results = r; shown = 0; $("#grid").replaceChildren(); $("#meta").textContent = r.length.toLocaleString();
+  $("#empty").hidden = !!r.length; $("#empty").textContent = favs ? "No favorites yet. Hover a game and tap the heart." : "No games found."; more();
+  if (home) renderRows();
+}
+function more() { for (const g of results.slice(shown, shown + PAGE)) $("#grid").append(tile(g)); shown += PAGE; }
+new IntersectionObserver((e) => { if (e[0].isIntersecting && shown < results.length) more(); }, { rootMargin: "600px" }).observe($("#sent"));
+document.querySelectorAll("#nav button").forEach((b) => b.onclick = () => { tab = b.dataset.t; document.querySelectorAll("#nav button").forEach((x) => x.classList.toggle("on", x === b)); render(); });
+let qt; $("#q").oninput = () => { clearTimeout(qt); qt = setTimeout(render, 200); };
+$("#hr").onclick = () => { const g = list[Math.floor(Math.random() * list.length)]; hero(g); };
+const clock = () => { $("#clock").textContent = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }); }; clock(); setInterval(clock, 10000);
+// Keyboard and controller: move the focus to the nearest tile in the pressed direction.
+function nav(dx, dy) {
+  const all = [...document.querySelectorAll(".tile,.btn,#nav button,#q")].filter((e) => e.offsetParent), cur = document.activeElement, c = (all.includes(cur) ? cur : all[0]).getBoundingClientRect();
+  const cx = c.left + c.width / 2, cy = c.top + c.height / 2; let best, bd = 1e9;
+  for (const e of all) { if (e === cur) continue; const r = e.getBoundingClientRect(), x = r.left + r.width / 2 - cx, y = r.top + r.height / 2 - cy; if (dx * x + dy * y <= 8) continue; const d = Math.hypot(x, y) + 2.2 * Math.abs(dx ? y : x); if (d < bd) { bd = d; best = e; } }
+  if (best) { best.focus({ preventScroll: true }); best.scrollIntoView({ block: "center", behavior: "smooth" }); }
+}
+addEventListener("keydown", (e) => {
+  if (e.target === $("#q") && e.key !== "ArrowDown" && e.key !== "Escape") return;
+  const m = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+  if ($("#play").classList.contains("on")) { if (e.key === "Escape") close(); return; }
+  if (m) { e.preventDefault(); nav(...m); } else if (e.key === "Escape") { $("#q").blur(); }
+});
+let prev = {}; setInterval(() => { const p = (navigator.getGamepads?.() || []).find(Boolean); if (!p) return; const b = (i) => p.buttons[i]?.pressed, ax = p.axes; const now = { l: b(14) || ax[0] < -.6, r: b(15) || ax[0] > .6, u: b(12) || ax[1] < -.6, d: b(13) || ax[1] > .6, a: b(0), b: b(1) };
+  if (now.l && !prev.l) nav(-1, 0); if (now.r && !prev.r) nav(1, 0); if (now.u && !prev.u) nav(0, -1); if (now.d && !prev.d) nav(0, 1);
+  if (now.a && !prev.a && !$("#play").classList.contains("on")) document.activeElement?.click?.(); if (now.b && !prev.b) close(); prev = now; }, 90);
+try {
+  index = await json("/games/index.json"); list = decodeIndex(index);
+  const counts = {}; list.forEach((g) => { if (g.genre) counts[g.genre] = (counts[g.genre] || 0) + 1; });
+  const top = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 12).map((x) => x[0]);
+  for (const name of ["All", ...top]) { const c = document.createElement("button"); c.className = "chip" + (name === "All" ? " on" : ""); c.textContent = name; c.onclick = () => { genre = name === "All" ? "" : name; document.querySelectorAll(".chip").forEach((x) => x.classList.toggle("on", x === c)); render(); }; $("#chips").append(c); }
+  const pop = sortGames(list, "popular"); hero(pop[Math.floor(Math.random() * Math.min(30, pop.length))]); render();
+  const startQ = new URLSearchParams(location.search).get("q"); if (startQ) { $("#q").value = startQ; render(); }
+  (document.querySelector(".tile") || $("#q")).focus({ preventScroll: true });
+} catch { $("#empty").hidden = false; $("#empty").textContent = "Couldn't load the game library."; }
+const splash = document.getElementById("splash"), skip = () => { splash.classList.add("out"); setTimeout(() => splash.remove(), 800); };
+splash.onclick = skip; addEventListener("keydown", skip, { once: true }); setTimeout(skip, 3000);
+</script></body></html>

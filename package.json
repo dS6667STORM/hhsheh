@@ -1,0 +1,33 @@
+{
+  "name": "halo-os",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "HALO Browser - Scramjet-powered web proxy frontend on Cloudflare Workers",
+  "scripts": {
+    "prepare:assets": "node scripts/copy-assets.mjs",
+    "dev": "npm run prepare:assets && wrangler dev",
+    "build": "npm run prepare:assets && node scripts/check.mjs",
+    "deploy": "npm run prepare:assets && node scripts/check.mjs --strict && wrangler deploy",
+    "check": "node scripts/check.mjs",
+    "test": "node --test test/*.test.mjs",
+    "test:e2e": "node --test test/e2e/*.e2e.mjs",
+    "bench": "node scripts/bench.mjs",
+    "tmdb": "node scripts/tmdb.mjs",
+    "games": "node scripts/build-games.mjs",
+    "import-games": "node scripts/import-games.mjs",
+    "pin": "node scripts/pin-deps.mjs",
+    "icons": "node scripts/build-icons.mjs",
+    "new-secret": "node scripts/new-secret.mjs",
+    "update-engines": "npm install @mercuryworkshop/scramjet@latest @mercuryworkshop/scramjet-controller@latest @mercuryworkshop/libcurl-transport@latest @titaniumnetwork-dev/ultraviolet@latest @mercuryworkshop/bare-mux@latest && npm run pin && npm run prepare:assets && npm test"
+  },
+  "dependencies": {
+    "@mercuryworkshop/bare-mux": "2.1.9",
+    "@titaniumnetwork-dev/ultraviolet": "3.2.10",
+    "@mercuryworkshop/libcurl-transport": "2.0.6",
+    "@mercuryworkshop/scramjet-controller": "0.1.0"
+  },
+  "devDependencies": {
+    "wrangler": "4.173.1"
+  }
+}

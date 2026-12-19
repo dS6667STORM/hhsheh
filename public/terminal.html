@@ -1,0 +1,17 @@
+<!doctype html><meta charset="utf-8"><title>Terminal</title>
+<style>body{margin:0;padding:10px;background:#050505;color:#f6e2a4;font:14px ui-monospace,monospace;white-space:pre-wrap}input{background:none;border:0;color:inherit;font:inherit;outline:0;width:80%}</style>
+<div id="out">HALO Terminal (simulated). Type help.
+</div>&gt; <input id="in" autofocus autocomplete="off" aria-label="Command">
+<script>
+const os=parent.haloOS,out=document.querySelector("#out"),i=document.querySelector("#in");
+const C={help:()=>"help clear date time version apps open <app> settings theme <name> wallpaper <name> systeminfo",
+date:()=>new Date().toDateString(),time:()=>new Date().toLocaleTimeString(),version:()=>"HALO OS "+(os?.version||"7"),
+apps:()=>os?os.apps.join(", "):"Open this inside HALO OS.",
+open:a=>os?.open(a)?"Opening "+a:"No app by that name.",settings:()=>(os?.open("Settings"),"Opening Settings"),
+theme:a=>os?.set("theme",a)?"Theme set.":"Themes: "+os?.themes.join(", "),
+wallpaper:a=>os?.set("wallpaper",a)?"Wallpaper set.":"Wallpapers: "+os?.walls.join(", "),
+systeminfo:()=>`Screen ${screen.width}×${screen.height}\nLanguage ${navigator.language}\nOnline ${navigator.onLine}\nBrowser ${navigator.userAgent}`};
+i.onkeydown=e=>{if(e.key!=="Enter")return;const[c,...a]=i.value.trim().split(/\s+/);const line="> "+i.value+"\n";i.value="";
+if(c==="clear")return out.textContent="";out.textContent+=line+(c?(Object.hasOwn(C,c)?C[c](a.join(" ")):"Unknown command. Type help."):"")+"\n";scrollTo(0,1e9)};
+document.onclick=()=>i.focus();
+</script>

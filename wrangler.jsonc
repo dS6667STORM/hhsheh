@@ -1,0 +1,63 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Keep this name equal to your Worker's name in the Cloudflare dashboard.
+  "name": "halo-browser",
+  "main": "src/worker.js",
+  "compatibility_date": "2025-09-01",
+  "compatibility_flags": ["global_fetch_strictly_public"],
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "single-page-application"
+  },
+  "observability": { "enabled": true },
+
+  // HALO Chat: one Durable Object holds every channel (SQLite-backed, works on the free plan).
+  // Optional secret CHAT_OWNER_KEY (wrangler secret put CHAT_OWNER_KEY): whoever types it in
+  // Chat > Profile gets the crown, can post in read-only channels, pin and delete messages.
+  "durable_objects": { "bindings": [{ "name": "CHAT", "class_name": "ChatRoom" }, { "name": "CASINO", "class_name": "Casino" }] },
+  // GIF search in Chat (optional): wrangler secret put GIPHY_API_KEY   (free key from developers.giphy.com)
+  //                          or: wrangler secret put TENOR_API_KEY   (Google Cloud key with the Tenor API enabled)
+  // Without a key the GIF button asks for a pasted link. Pictures always load through /api/chat/img on this Worker.
+  "migrations": [{ "tag": "chat-v1", "new_sqlite_classes": ["ChatRoom"] }, { "tag": "casino-v1", "new_sqlite_classes": ["Casino"] }],
+
+  // Chat file uploads work out of the box (up to 4 MB, kept inside the chat Durable Object for 30 days).
+  // For bigger files (up to 10 MB) bind an R2 bucket: wrangler r2 bucket create halo-uploads, then uncomment:
+  // "r2_buckets": [{ "binding": "UPLOADS", "bucket_name": "halo-uploads" }],
+
+  // No custom domain needed: the Worker deploys to https://halo-browser.<your-subdomain>.workers.dev
+  // To use your own domain later, add (zone must be on your Cloudflare account):
+  // "routes": [{ "pattern": "browser.yourdomain.com", "custom_domain": true }],
+
+  "vars": {
+    // Extra hostnames (comma separated) allowed to open the Wisp websocket.
+    // The Worker's own hostname is always allowed, so this can stay empty.
+    "ALLOWED_HOSTS": "",
+    // Max new Wisp connections per client IP per minute. This counter lives in one Worker isolate, so a client
+    // spread over many isolates can exceed it. The WISP_LIMITER binding below is the global limit (same number).
+    "WISP_RATE_PER_MINUTE": "150",
+    // Per-stream upload window in packets and max streams per WebSocket (see src/wisp.js).
+    "WISP_BUFFER": "128",
+    "WISP_MAX_STREAMS": "256",
+    // Built-in Wisp hardening (src/wisp-core.js): connect timeout, idle close, per-WebSocket CONNECT rate.
+    "WISP_CONNECT_TIMEOUT_MS": "10000",
+    "WISP_IDLE_MS": "300000",
+    "WISP_CONNECTS_PER_SEC": "30"
+  },
+
+  // Global per-visitor limit on new Wisp connections, enforced by Cloudflare across all isolates and locations.
+  // Keep "limit" equal to WISP_RATE_PER_MINUTE. "period" must be 10 or 60. "namespace_id" is any positive integer
+  // that is unique among the rate limiters on your account (change it if 1001 is taken).
+  // src/worker.js skips this check when the binding is missing, so local `wrangler dev` still works.
+  "unsafe": {
+    "bindings": [
+      { "name": "WISP_LIMITER", "type": "ratelimit", "namespace_id": "1001", "simple": { "limit": 150, "period": 60 } }
+    ]
+  }
+
+  // Secrets (set with `wrangler secret put <NAME>` or in the dashboard, never commit):
+  //   WISP_ORIGIN        = wss://wisp-origin.example.com/   (your Wisp server, see Deploy/)
+  //   WISP_SHARED_SECRET = long random string (same value on the Wisp server)
+  // Optional: IMAGE_CACHE_DISABLED = "1" turns off the Worker-side image cache in /fetch-proxy.
+}

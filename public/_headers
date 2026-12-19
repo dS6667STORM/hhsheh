@@ -1,0 +1,64 @@
+# Headers for static assets, applied by Cloudflare itself.
+#
+# Why this file exists: with the default asset-first routing, a request that matches a file is served
+# straight from the assets and the Worker (src/worker.js) is NOT run, so Cache-Control set there never
+# reached these files; they were sent as "max-age=0, must-revalidate". Headers for assets belong here.
+# (https://developers.cloudflare.com/workers/static-assets/headers/)
+#
+# Keep Cache-Control rules from overlapping: when several rules match, their values are joined.
+#
+# The proxy bundles are not renamed per version, so they use stale-while-revalidate instead of a
+# long max-age: repeat visits start instantly from cache while a fresh copy is fetched in the
+# background, and a redeploy that changes Scramjet versions reaches users within one or two loads
+# instead of up to 30 days later.
+
+/scramjet/*
+  Cache-Control: public, max-age=3600, stale-while-revalidate=2592000
+
+# The controller's service-worker half is imported by /sw.js and must always match controller.api.js, so it is
+# revalidated on every load (a cheap 304) instead of served stale; the page-side files keep stale-while-revalidate.
+/controller/controller.sw.js
+  Cache-Control: no-cache
+
+/controller/controller.api.js
+  Cache-Control: public, max-age=3600, stale-while-revalidate=2592000
+
+/controller/controller.inject.js
+  Cache-Control: public, max-age=3600, stale-while-revalidate=2592000
+
+/sw.js
+  Cache-Control: no-cache
+
+/uv/*
+  Cache-Control: public, max-age=3600, stale-while-revalidate=2592000
+
+/baremux/*
+  Cache-Control: public, max-age=3600, stale-while-revalidate=2592000
+
+/libcurl/*
+  Cache-Control: public, max-age=3600, stale-while-revalidate=2592000
+
+/wisp-servers.json
+  Cache-Control: public, max-age=900, stale-while-revalidate=86400
+
+/js/*
+  Cache-Control: public, max-age=300, stale-while-revalidate=86400
+
+/img/*
+  Cache-Control: public, max-age=604800, stale-while-revalidate=2592000
+
+/css/*
+  Cache-Control: public, max-age=300, stale-while-revalidate=86400
+
+/games/*
+  Cache-Control: public, max-age=1800, stale-while-revalidate=86400
+
+# Security headers for every static response (the Worker never runs for assets, so they must live here).
+# nosniff stops the browser guessing a script/style type for a mislabelled file.
+# strict-origin-when-cross-origin keeps YouTube trailer embeds in Cinema working (a bare no-referrer breaks them)
+# while sending other sites only the origin, never the full path.
+# Permissions-Policy is left OFF on purpose: it would block camera, microphone and location for every
+# proxied site (video calls, maps).
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin

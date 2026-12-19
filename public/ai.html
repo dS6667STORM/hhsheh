@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#070b15">
+<title>HALO AI</title>
+<link rel="preconnect" href="https://text.pollinations.ai" crossorigin>
+<link rel="preconnect" href="https://api.llm7.io" crossorigin>
+<script>try{var t=JSON.parse(localStorage.getItem("yzai_theme"))||"dark";document.documentElement.dataset.theme=t==="auto"?(matchMedia("(prefers-color-scheme: light)").matches?"light":"dark"):t}catch(e){}</script>
+<link rel="stylesheet" href="/css/ai.css">
+</head>
+<body>
+<div class="app" id="app">
+<aside class="sidebar" aria-label="Chats">
+ <div class="brand"><div class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.1 6.9L21 12l-6.9 2.1L12 21l-2.1-6.9L3 12l6.9-2.1z"/></svg></div><strong>HALO AI</strong><button type="button" class="ib" id="sideClose" title="Close sidebar" aria-label="Close sidebar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14a2 2 0 012 2v12a2 2 0 01-2 2H5a2 2 0 01-2-2V6a2 2 0 012-2zM9 4v16"/></svg></button></div>
+ <div>
+  <button type="button" class="nav" id="newChat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-6M10 14l.5-3L18 3.5 20.5 6 13 13.5z"/></svg><span>New chat</span><kbd>Alt N</kbd></button>
+  <button type="button" class="nav" id="toolsBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></svg><span>50 AI options</span><kbd>Alt O</kbd></button>
+ </div>
+ <label class="search"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4a7 7 0 100 14 7 7 0 000-14zM20 20l-4-4"/></svg><input id="chatSearch" type="search" placeholder="Search chats" aria-label="Search chats" autocomplete="off"></label>
+ <div class="history-wrap"><div class="history" id="history"></div></div>
+ <div class="side-bottom">
+  <button type="button" class="nav" id="settingsBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4"/></svg><span>Settings</span></button>
+  <button type="button" class="nav" id="themeBtn"></button>
+  <div class="status-card" role="status"><span class="dot" id="statusDot"></span><div><b id="statusText">Connecting…</b><small id="statusDetail">Checking free online models.</small></div></div>
+ </div>
+</aside>
+<div class="scrim" id="scrim"></div>
+<main>
+ <header class="topbar">
+  <button type="button" class="ib" id="sideOpen" title="Show or hide sidebar" aria-label="Show or hide sidebar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14a2 2 0 012 2v12a2 2 0 01-2 2H5a2 2 0 01-2-2V6a2 2 0 012-2zM9 4v16"/></svg></button>
+  <div class="top-title"><b id="chatTitle">New chat</b><small id="modelLabel">Connecting…</small></div>
+  <button type="button" class="ib" id="newTop" title="New chat" aria-label="New chat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-6M10 14l.5-3L18 3.5 20.5 6 13 13.5z"/></svg></button>
+  <button type="button" class="ib" id="exportBtn" title="Download this chat" aria-label="Download this chat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></button>
+  <button type="button" class="ib" id="clearBtn" title="Delete this chat" aria-label="Delete this chat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button>
+  <button type="button" class="ib" id="settingsTop" title="Settings" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4"/></svg></button>
+ </header>
+ <div class="chat-wrap" id="chatWrap"><div id="chat" aria-live="polite"></div></div>
+ <div class="composer-area"><button type="button" class="ib to-end" id="toEnd" title="Jump to latest" aria-label="Jump to latest" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg></button><div class="composer-in">
+  <div class="notice" id="shareMsg" role="alert" hidden><span id="shareMsgText"></span><button type="button" class="ib" id="shareMsgClose" aria-label="Dismiss"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="sharebar" id="shareBar" hidden><video id="shareVideo" muted playsinline autoplay aria-label="Preview of your shared screen"></video><div><b>Sharing your screen</b><small id="shareNote"></small></div><button type="button" class="ghost" id="shareStop">Stop sharing</button></div>
+  <div class="composer" id="composer">
+   <div class="attach-row" id="attachRow" style="display:none;gap:8px;flex-wrap:wrap"></div>
+   <textarea id="prompt" rows="1" placeholder="Ask anything" aria-label="Message"></textarea>
+   <div class="crow">
+    <button type="button" class="ib" id="imgBtn" title="Add image" aria-label="Add image"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14a1 1 0 011 1v14a1 1 0 01-1 1H5a1 1 0 01-1-1V5a1 1 0 011-1zM8.5 8a1.5 1.5 0 100 3 1.5 1.5 0 000-3zM20 15l-5-5-9 10"/></svg></button>
+    <button type="button" class="ib" id="ssBtn" title="Share a screen or window" aria-label="Screen share"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16a1 1 0 011 1v10a1 1 0 01-1 1H4a1 1 0 01-1-1V6a1 1 0 011-1zM8 21h8M12 17v4"/></svg></button>
+    <button type="button" class="ib" id="humanBtn" title="Humanizer: rewrite text to sound natural" aria-label="Humanizer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4L16 5l3 3L8 19zM14 7l3 3"/></svg></button>
+    <input type="file" id="imgFile" accept="image/*" multiple hidden>
+    <div class="toolbar"><button type="button" class="toolchip" id="toolChip" aria-haspopup="dialog"></button><button type="button" class="ib x" id="toolOff" title="Back to General assistant" aria-label="Back to General assistant" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <span class="grow"></span>
+    <div class="modewrap"><button type="button" class="modebtn" id="modeBtn" aria-haspopup="menu" aria-expanded="false"><span id="modeName">Smart</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></button><div class="seg" id="modeSeg" role="menu" aria-label="Response style"><button type="button" role="menuitemradio" data-m="fast">Fast<small>Short, quick answers</small><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg></button><button type="button" role="menuitemradio" data-m="smart" class="on">Smart<small>Balanced and accurate</small><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg></button><button type="button" role="menuitemradio" data-m="think">Think<small>Slower, works it through step by step</small><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg></button><button type="button" role="menuitemradio" data-m="human">Humanize<small>Rewrite text to sound natural</small><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg></button></div></div>
+    <button type="button" class="send" id="sendBtn" aria-label="Send" title="Send" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg><span class="sr">Send</span></button>
+   </div>
+  </div>
+  <div class="composer-hint"><span id="composerHint">Connecting…</span><span id="hintRight"></span></div>
+ </div></div>
+</main>
+</div>
+
+<div class="modal-back" id="modalBack">
+ <div class="modal" role="dialog" aria-modal="true" aria-label="AI settings">
+  <h2>AI settings</h2>
+  <p>Online mode needs no signup. A free API key (Gemini, Groq or OpenRouter) unlocks bigger, smarter models.</p>
+  <div class="mode-tabs">
+   <button type="button" id="tabOnline" class="on">Online</button>
+   <button type="button" id="tabKeys">API keys</button>
+   <button type="button" id="tabLocal">Local</button>
+   <button type="button" id="tabSmart">Smarts</button>
+  </div>
+  <div id="paneOnline">
+   <div class="field"><label for="providerSelect">Preferred provider</label>
+    <select id="providerSelect"><option value="pollinations">Pollinations (recommended)</option><option value="auto">Auto: race all, fastest wins</option><option value="llm7">LLM7</option></select>
+   </div>
+   <p style="font-size:12px">Auto starts the best provider right away and backs it up with others if it is slow, so you get the first answer that arrives.</p>
+   <div class="modal-actions"><button class="ghost" id="closeSettings1">Close</button><button class="primary" id="connectOnline">Connect online</button></div>
+  </div>
+  <div id="paneKeys" hidden>
+   <div class="field"><label for="keyProvider">Provider</label>
+    <select id="keyProvider"><option value="groq">Groq (fastest free tier)</option><option value="openrouter">OpenRouter (free models)</option><option value="gemini">Google Gemini</option><option value="openai">OpenAI-compatible</option></select>
+   </div>
+   <div class="field"><label for="apiKey">API key</label><input id="apiKey" type="password" placeholder="Paste key (stored only on this device)" autocomplete="off"></div>
+   <div class="field" id="baseUrlField" hidden><label for="baseUrl">Base URL</label><input id="baseUrl" type="text" placeholder="https://api.openai.com/v1"></div>
+   <div class="field"><label for="keyModel">Model (optional)</label><input id="keyModel" type="text" list="modelList" placeholder="e.g. openai/gpt-oss-120b"><datalist id="modelList"></datalist><button type="button" class="ghost" id="loadModels">Load the model list</button><div class="status-line" id="modelsMsg" role="status"></div></div>
+   <p style="font-size:12px">Your key stays in this browser and is only sent to the provider you choose.</p>
+   <div class="modal-actions"><button class="ghost" id="closeSettings2">Close</button><button class="primary" id="saveKeys">Save and connect</button></div>
+  </div>
+  <div id="paneSmart" hidden>
+   <label class="check"><input type="checkbox" id="doubleCheck"><span><strong>Double-check hard answers</strong><br>In Think mode (and for maths and code in Smart mode) the AI writes a draft, then reviews and corrects it. Slower, and uses two requests.</span></label>
+   <div class="field"><label for="aboutMe">About you and how you like answers (optional)</label><textarea id="aboutMe" maxlength="1200" placeholder="e.g. I'm in grade 10. Keep explanations short and use examples."></textarea></div>
+   <p style="font-size:12px">Saved on this device and included with each question you send to the AI.</p>
+   <div class="modal-actions"><button class="primary" id="closeSettings4">Done</button></div>
+  </div>
+  <div id="paneLocal" hidden>
+   <div class="field"><label for="modelSelect">Local model (WebGPU)</label>
+    <select id="modelSelect"><option value="Qwen2.5-1.5B-Instruct-q4f16_1-MLC">Qwen 2.5 · 1.5B (recommended)</option><option value="Llama-3.2-1B-Instruct-q4f16_1-MLC">Llama 3.2 · 1B (smaller)</option><option value="Phi-3.5-mini-instruct-q4f16_1-MLC">Phi 3.5 mini</option></select>
+   </div>
+   <div class="field"><label>Download progress</label><div class="progress"><span id="progressBar"></span></div><div class="status-line" id="loadMessage">Ready when you are.</div></div>
+   <p style="font-size:12px">Local mode needs WebGPU (desktop Chrome or Edge). Use Online on phones and school devices.</p>
+   <div class="modal-actions"><button class="ghost" id="closeSettings3">Close</button><button class="primary" id="loadModel">Load local AI</button></div>
+  </div>
+ </div>
+</div>
+
+<div class="modal-back" id="toolBack">
+ <div class="modal wide" role="dialog" aria-modal="true" aria-label="AI options">
+  <div class="mhead"><h2>50 AI options</h2><button type="button" class="ghost" id="toolClose">Close</button></div>
+  <input class="tsearch" id="toolSearch" type="search" placeholder="Search options…  (try maths, essay, game)" aria-label="Search AI options" autocomplete="off">
+  <div class="cats" id="toolCats"></div>
+  <div class="tgrid" id="toolGrid"></div>
+ </div>
+</div>
+
+<div class="toast" id="toastBar" role="status" hidden><span id="toastText"></span><button type="button" id="toastUndo">Undo</button></div>
+
+<script src="/js/ai.js"></script>
+<script>
+document.addEventListener('click',function(e){
+  var b=e.target.closest&&e.target.closest('button[data-run]');if(!b)return;
+  var code=b.closest('.code').querySelector('pre code').textContent;
+  var o=document.createElement('div');o.id='runBox';o.style.cssText='position:fixed;inset:0;z-index:99999;background:#000d;display:flex;flex-direction:column;padding:12px;gap:8px';
+  var x=document.createElement('button');x.type='button';x.textContent='\u2715 Close preview';x.style.cssText='align-self:flex-end;padding:8px 14px;border-radius:10px;border:0;cursor:pointer;background:#fff;color:#000';x.onclick=function(){o.remove()};
+  var f=document.createElement('iframe');f.setAttribute('sandbox','allow-scripts allow-pointer-lock');f.title='Code preview';f.style.cssText='flex:1;width:100%;border:0;border-radius:12px;background:#fff';f.srcdoc=code;
+  o.append(x,f);document.body.append(o);f.focus();
+});
+</script>
+<script>
+(function(){
+  var ext={html:'html',javascript:'js',js:'js',python:'py',py:'py',css:'css',json:'json'};
+  document.addEventListener('click',function(e){
+    var b=e.target.closest&&e.target.closest('button[data-save]');if(!b)return;
+    var a=document.createElement('a'),u=URL.createObjectURL(new Blob([b.closest('.code').querySelector('pre code').textContent],{type:'text/plain'}));
+    a.href=u;a.download='halo-code.'+(ext[b.getAttribute('data-save').toLowerCase()]||'txt');document.body.append(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(u)},2000);
+  });
+  var chat=document.getElementById('chat'),prompt=document.getElementById('prompt'),host=document.querySelector('.composer-in');
+  if(!chat||!prompt||!host)return;
+  var bar=document.createElement('div');bar.id='followups';bar.style.cssText='display:none;gap:8px;flex-wrap:wrap;justify-content:center;padding:0 0 8px';
+  [['Explain simpler','Explain that again in simpler words.'],['More detail','Go into more detail on that.'],['Give an example','Give me a clear example of that.'],['Quiz me','Quiz me on that, one question at a time.']].forEach(function(x){
+    var b=document.createElement('button');b.type='button';b.textContent=x[0];
+    b.style.cssText='font:inherit;font-size:13px;color:inherit;background:transparent;border:1px solid var(--line2);border-radius:20px;padding:5px 12px;cursor:pointer';
+    b.onclick=function(){if(prompt.value.trim())return;bar.style.display='none';prompt.value=x[1];prompt.dispatchEvent(new Event('input',{bubbles:true}));prompt.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',code:'Enter',bubbles:true,cancelable:true}))};
+    bar.append(b)});
+  host.prepend(bar);
+  var t=0;new MutationObserver(function(){clearTimeout(t);bar.style.display='none';t=setTimeout(function(){
+    var m=chat.querySelectorAll('.message'),l=m[m.length-1];
+    if(l&&l.classList.contains('assistant')&&!l.querySelector('.err,.stage,.cursor')&&l.textContent.length>160)bar.style.display='flex'},1200)}).observe(chat,{childList:true,subtree:true});
+})();
+</script>
+</body>
+</html>

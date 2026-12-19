@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#050b2e">
+  <title>HALO Chat</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
+  <link rel="stylesheet" href="/css/chat.css">
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <radialGradient id="g-sphere" cx=".5" cy=".4" r=".7"><stop offset="0" stop-color="#0d2a78"/><stop offset=".65" stop-color="#040c2c"/><stop offset="1" stop-color="#01030d"/></radialGradient>
+    <linearGradient id="g-ring" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7be4ff"/><stop offset=".5" stop-color="#2d8bff"/><stop offset="1" stop-color="#2646ff"/></linearGradient>
+    <linearGradient id="g-gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe27a"/><stop offset="1" stop-color="#f5a623"/></linearGradient>
+    <linearGradient id="g-folder" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#58b8ff"/><stop offset="1" stop-color="#1c74e8"/></linearGradient>
+    <linearGradient id="g-edge" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#37e0a4"/><stop offset=".5" stop-color="#1fa6e8"/><stop offset="1" stop-color="#1a58d8"/></linearGradient>
+    <linearGradient id="g-hsq" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7fb4ff"/><stop offset=".5" stop-color="#2f6bff"/><stop offset="1" stop-color="#1c3fd6"/></linearGradient>
+    <linearGradient id="g-swirl" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8fd3ff"/><stop offset=".55" stop-color="#4a86f0"/><stop offset="1" stop-color="#3a52c8"/></linearGradient>
+    <filter id="f-glow" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="2.2"/></filter>
+
+    <symbol id="i-halo" viewBox="0 0 64 64">
+      <circle cx="32" cy="32" r="31" fill="url(#g-sphere)"/>
+      <g transform="rotate(-16 32 32)">
+        <ellipse cx="32" cy="33" rx="21" ry="10.5" fill="none" stroke="#2f7dff" stroke-width="7" opacity=".55" filter="url(#f-glow)"/>
+        <ellipse cx="32" cy="33" rx="21" ry="10.5" fill="none" stroke="url(#g-ring)" stroke-width="4.4"/>
+        <ellipse cx="32" cy="32" rx="21" ry="10.5" fill="none" stroke="#e9f8ff" stroke-width="1.3" opacity=".8"/>
+      </g>
+    </symbol>
+    <symbol id="i-ring" viewBox="0 0 64 64">
+      <g transform="rotate(-16 32 32)">
+        <ellipse cx="32" cy="33" rx="25" ry="12" fill="none" stroke="#2f7dff" stroke-width="7" opacity=".5" filter="url(#f-glow)"/>
+        <ellipse cx="32" cy="33" rx="25" ry="12" fill="none" stroke="url(#g-ring)" stroke-width="4.4"/>
+        <ellipse cx="32" cy="32" rx="25" ry="12" fill="none" stroke="#e9f8ff" stroke-width="1.3" opacity=".8"/>
+      </g>
+    </symbol>
+    <symbol id="i-h" viewBox="0 0 64 64"><text x="32" y="46" text-anchor="middle" font-family="Inter,Segoe UI,system-ui,sans-serif" font-weight="800" font-style="italic" font-size="42" fill="#fff" stroke="#bfe0ff" stroke-width=".6">H</text></symbol>
+    <symbol id="i-swirl" viewBox="0 0 64 64"><g fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" opacity=".95"><path d="M32 10c8 1 12 6 10 12-2 5-8 5-10 2"/><path d="M52 24c-3 8-9 10-14 7-4-3-3-8 1-10"/><path d="M50 46c-8 3-13 0-14-6-1-5 4-8 8-6"/><path d="M30 54c-7-4-8-10-4-14 4-3 9-1 10 4"/><path d="M12 42c1-8 6-11 12-9 5 2 5 8 2 10"/><path d="M14 20c7-4 13-2 14 4 1 5-4 8-9 6"/></g></symbol>
+    <symbol id="i-compass-big" viewBox="0 0 64 64"><circle cx="32" cy="32" r="16" fill="none" stroke="#2c56d4" stroke-width="4"/><path d="M42 22 36 36 22 42 28 28z" fill="#2c56d4"/><path d="M14 50 50 14" stroke="#f4f8ff" stroke-width="3" stroke-linecap="round" opacity=".0"/></symbol>
+
+    <symbol id="i-hash" viewBox="0 0 24 24"><path d="M4 9h16M4 15h16M10 3 8 21M16 3l-2 18"/></symbol>
+    <symbol id="i-megaphone" viewBox="0 0 24 24"><path d="m3 11 18-5v12L3 14v-3z" fill="currentColor"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M12 7v14M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z" fill="currentColor" fill-opacity=".35"/></symbol>
+    <symbol id="i-scroll" viewBox="0 0 24 24"><path d="M5 3h11a3 3 0 0 1 3 3v13a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2z" fill="#ff6a5c" fill-opacity=".85" stroke="#ffb3a8"/><path d="M9 8h6M9 12h6M9 16h4" stroke="#fff"/></symbol>
+    <symbol id="i-mask" viewBox="0 0 24 24"><path d="M12 2.5a8 8 0 0 0-8 8V22l3-3 2.5 2.5L12 19l2.5 2.5L17 19l3 3V10.5a8 8 0 0 0-8-8z" fill="currentColor" stroke="none"/><circle cx="9" cy="10.5" r="1.7" fill="#0c1831" stroke="none"/><circle cx="15" cy="10.5" r="1.7" fill="#0c1831" stroke="none"/></symbol>
+    <symbol id="i-speaker" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4V5z" fill="currentColor"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></symbol>
+    <symbol id="i-note" viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3" fill="currentColor"/><circle cx="17" cy="16" r="3" fill="currentColor"/></symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" fill="currentColor"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3"/></symbol>
+    <symbol id="i-mic-off" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" fill="currentColor" opacity=".45"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3M3 3l18 18" stroke="#ff7a8a"/></symbol>
+    <symbol id="i-headphones" viewBox="0 0 24 24"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3"/></symbol>
+    <symbol id="i-headphones-off" viewBox="0 0 24 24"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3" opacity=".5"/><path d="M3 3l18 18" stroke="#ff7a8a"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" fill="currentColor"/><circle cx="12" cy="12" r="3" fill="#0c1831" stroke="none"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" fill="currentColor"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></symbol>
+    <symbol id="i-bell-off" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" fill="currentColor" opacity=".4"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0M3 3l18 18" stroke="#ff7a8a"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" fill="currentColor"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4" fill="currentColor"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7.5"/><path d="m21 21-4.3-4.3"/></symbol>
+    <symbol id="i-helpfill" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#e8f0ff" stroke="none"/><path d="M9.2 9.2a3 3 0 0 1 5.8 1c0 2-3 2.8-3 2.8M12 17h.01" stroke="#14308a" stroke-width="2.6"/></symbol>
+    <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3M12 17h.01"/></symbol>
+    <symbol id="i-gift" viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="4" rx="1" fill="currentColor"/><path d="M12 8v13M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7" fill="currentColor" fill-opacity=".5"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5"/></symbol>
+    <symbol id="i-sticker" viewBox="0 0 24 24"><path d="M15.5 3H5a2 2 0 0 0-2 2v14c0 1.1.9 2 2 2h14a2 2 0 0 0 2-2V8.5L15.5 3Z" fill="currentColor"/><path d="M15 3v6h6" stroke="#0c1831"/><path d="M8.5 13h.01M15.5 13h.01M10 16.5s.8 1 2 1c1.3 0 2-1 2-1" stroke="#0c1831"/></symbol>
+    <symbol id="i-smile" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="currentColor"/><path d="M8 14s1.5 2 4 2 4-2 4-2M9 9h.01M15 9h.01" stroke="#0c1831" stroke-width="2.2"/></symbol>
+    <symbol id="i-smile-plus" viewBox="0 0 24 24"><path d="M22 11v1a10 10 0 1 1-9-10" fill="currentColor"/><path d="M8 14s1.5 2 4 2 4-2 4-2M9 9h.01M15 9h.01" stroke="#0c1831" stroke-width="2"/><path d="M16 5h6M19 2v6"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24"><path d="m18 15-6-6-6 6"/></symbol>
+    <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+    <symbol id="i-reply" viewBox="0 0 24 24"><path d="m9 17-5-5 5-5"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/></symbol>
+    <symbol id="i-dots" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></symbol>
+    <symbol id="i-compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m16.24 7.76-2.12 6.36-6.36 2.12 2.12-6.36z" fill="currentColor"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+    <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M12 20h.01M2 8.82a15 15 0 0 1 20 0M5 12.86a10 10 0 0 1 14 0M8.5 16.43a5 5 0 0 1 7 0"/></symbol>
+    <symbol id="i-wifi-off" viewBox="0 0 24 24"><path d="M12 20h.01M5 12.86a10 10 0 0 1 5-2.7M8.5 16.43a5 5 0 0 1 7 0M2 8.82A15 15 0 0 1 6 6M3 3l18 18"/></symbol>
+    <symbol id="i-volume" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07M19.07 4.93a10 10 0 0 1 0 14.14"/></symbol>
+    <symbol id="i-volume-x" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4V5zM22 9l-6 6M16 9l6 6"/></symbol>
+    <symbol id="i-battery" viewBox="0 0 24 24"><rect x="2" y="7" width="17" height="10" rx="2.5"/><path d="M22 11v2" /><rect x="4.5" y="9.5" width="12" height="5" rx="1" fill="currentColor" stroke="none" class="batt-fill"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/></symbol>
+    <symbol id="i-bold" viewBox="0 0 24 24"><path d="M6 12h9a4 4 0 0 1 0 8H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h7a4 4 0 0 1 0 8"/></symbol>
+    <symbol id="i-at" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/></symbol>
+    <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M9.9 4.24A9 9 0 0 1 12 4c7 0 10 7 10 7a13 13 0 0 1-1.67 2.68M6.61 6.61A13.5 13.5 0 0 0 2 11s3 7 10 7a9.7 9.7 0 0 0 5.39-1.61M2 2l20 20"/></symbol>
+    <symbol id="i-code" viewBox="0 0 24 24"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></symbol>
+    <symbol id="i-check-box" viewBox="0 0 24 24"><rect x="1" y="1" width="22" height="22" rx="5" fill="#16c24a"/><path d="m6.5 12.5 3.5 3.5 7.5-8" stroke="#fff" stroke-width="3"/></symbol>
+    <symbol id="i-crown" viewBox="0 0 24 24"><path d="M2.5 7.5 7.5 12 12 4.5 16.5 12l5-4.5-2 12H4.5z" fill="url(#g-gold)" stroke="#c97b0c" stroke-width="1" stroke-linejoin="round"/></symbol>
+    <symbol id="i-verified" viewBox="0 0 24 24"><path d="M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76Z" fill="#2f8bff" stroke="none"/><path d="m8.5 12.3 2.4 2.4 4.6-4.9" stroke="#fff" stroke-width="2.4"/></symbol>
+
+    <!-- taskbar glyphs (own drawings, one per HALO destination) -->
+    <symbol id="t-folder" viewBox="0 0 32 32"><path d="M3 9a3 3 0 0 1 3-3h6l3 3h11a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3z" fill="#ffc83d" stroke="none"/><path d="M3 14h26v10a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3z" fill="url(#g-folder)" stroke="none"/></symbol>
+    <symbol id="t-browser" viewBox="0 0 32 32"><circle cx="16" cy="16" r="13" fill="url(#g-edge)" stroke="none"/><path d="M5 18c4 4 12 5 17 1 3-2 4-5 3-8 3 7-1 15-9 16-5 0-9-3-11-9z" fill="#0c3a8a" opacity=".55" stroke="none"/><path d="M9 12c2-4 8-5 12-2" stroke="#fff" stroke-width="2" opacity=".8"/></symbol>
+    <symbol id="t-store" viewBox="0 0 32 32"><path d="M6 10h20l-1.2 15a2 2 0 0 1-2 1.8H9.2a2 2 0 0 1-2-1.8z" fill="#eef2fb" stroke="none"/><path d="M11 12V9a5 5 0 0 1 10 0v3" stroke="#9fb0d6" stroke-width="2"/><rect x="11" y="14" width="4.5" height="4.5" fill="#f25022" stroke="none"/><rect x="16.5" y="14" width="4.5" height="4.5" fill="#7fba00" stroke="none"/><rect x="11" y="19.5" width="4.5" height="4.5" fill="#00a4ef" stroke="none"/><rect x="16.5" y="19.5" width="4.5" height="4.5" fill="#ffb900" stroke="none"/></symbol>
+    <symbol id="t-chat" viewBox="0 0 32 32"><rect x="2" y="3" width="28" height="26" rx="8" fill="#5865f2" stroke="none"/><path d="M22.4 10.2a14 14 0 0 0-3.4-1l-.5 1a12.800 12.800 0 0 0-3.900 0l-.5-1a14 14 0 0 0-3.400 1c-2.200 3.200-2.800 6.400-2.500 9.500a14 14 0 0 0 4.200 2.100l.9-1.400c-.5-.2-1-.4-1.400-.7l.3-.3a10 10 0 0 0 8.600 0l.3.300c-.4.300-.9.500-1.400.7l.9 1.400a14 14 0 0 0 4.200-2.100c.4-3.600-.6-6.800-2.400-9.500zM12.700 17.600c-.8 0-1.500-.8-1.500-1.700s.7-1.700 1.500-1.700 1.500.8 1.500 1.700-.6 1.700-1.500 1.700zm5.600 0c-.8 0-1.500-.8-1.500-1.700s.7-1.700 1.500-1.700 1.500.8 1.500 1.700-.7 1.700-1.500 1.700z" fill="#fff" stroke="none"/></symbol>
+    <symbol id="t-music" viewBox="0 0 32 32"><circle cx="16" cy="16" r="14" fill="#1ed760" stroke="none"/><g fill="none" stroke="#06140c" stroke-linecap="round"><path d="M8 12c5-1.800 11-1.200 15.500 1.500" stroke-width="2.600"/><path d="M9 17c4-1.300 8.500-.8 12 1.300" stroke-width="2.200"/><path d="M10 21.500c3-.9 6-.5 8.700 1" stroke-width="1.900"/></g></symbol>
+    <symbol id="t-video" viewBox="0 0 32 32"><rect x="1.500" y="6" width="29" height="20" rx="6.500" fill="#ff1f1f" stroke="none"/><path d="m13 11 8 5-8 5z" fill="#fff" stroke="none"/></symbol>
+    <symbol id="t-games" viewBox="0 0 32 32"><circle cx="16" cy="16" r="14" fill="#10243f" stroke="#5aa2ff" stroke-width="1.600"/><path d="M10.500 14.500h5M13 12v5" stroke="#cfe3ff" stroke-width="2"/><circle cx="19.500" cy="14" r="1.200" fill="#cfe3ff" stroke="none"/><circle cx="22" cy="16.500" r="1.200" fill="#cfe3ff" stroke="none"/><path d="M9 21c1-3 3-4.500 7-4.500s6 1.500 7 4.500" stroke="#cfe3ff" stroke-width="1.800"/></symbol>
+    <symbol id="t-gear" viewBox="0 0 32 32"><g fill="#8fa3cf" stroke="none"><path d="M16 4.500a2 2 0 0 1 2 2v1a8.500 8.500 0 0 1 2.300.95l.7-.7a2 2 0 0 1 2.800 2.800l-.7.7c.4.700.7 1.500.95 2.300h1a2 2 0 0 1 0 4h-1a8.500 8.500 0 0 1-.95 2.300l.7.7a2 2 0 0 1-2.800 2.800l-.7-.7a8.500 8.500 0 0 1-2.300.95v1a2 2 0 0 1-4 0v-1a8.500 8.500 0 0 1-2.300-.95l-.7.7a2 2 0 0 1-2.800-2.800l.7-.7a8.500 8.500 0 0 1-.95-2.300h-1a2 2 0 0 1 0-4h1c.25-.8.55-1.600.95-2.300l-.7-.7A2 2 0 0 1 9 7.750l.7.7A8.500 8.500 0 0 1 12 7.500v-1a2 2 0 0 1 2-2z"/></g><circle cx="16" cy="16" r="3.600" fill="#16254d" stroke="none"/></symbol>
+  </defs>
+</svg>
+
+<div class="wall" id="wall" aria-hidden="true"></div>
+
+<div class="win" id="win">
+  <nav class="rail" id="rail" aria-label="HALO apps">
+    <button class="r-btn r-logo" data-go="home" title="HALO Home" aria-label="HALO Home"><svg class="halo-logo"><use href="#i-halo"/></svg></button>
+    <button class="r-btn r-sq r-h active" data-go="chat" title="HALO Chat" aria-label="HALO Chat"><svg class="fill"><use href="#i-h"/></svg><i class="r-pip"></i></button>
+    <button class="r-btn r-sq r-swirl" data-go="ai" title="HALO AI" aria-label="HALO AI"><svg class="fill"><use href="#i-swirl"/></svg></button>
+    <button class="r-btn r-plus" data-act="newroom" title="New private channel" aria-label="New private channel"><svg><use href="#i-plus"/></svg></button>
+    <button class="r-btn r-sq r-light" data-go="games" title="Explore games" aria-label="Explore games"><svg class="fill"><use href="#i-compass-big"/></svg></button>
+    <button class="r-btn r-sq r-ghost" data-go="newtab" title="Open the browser" aria-label="Open the browser"><svg><use href="#i-compass"/></svg></button>
+    <button class="r-btn r-sq r-ghost" data-act="install" title="Install HALO" aria-label="Install HALO"><svg><use href="#i-download"/></svg></button>
+  </nav>
+
+  <aside class="side" id="side" aria-label="Channels">
+    <header class="srv">
+      <div class="srv-text">
+        <div class="srv-name"><b>HALO Chat</b><svg class="verified"><use href="#i-verified"/></svg></div>
+        <div class="srv-tag">Dream. Play. Explore.</div>
+      </div>
+      <button class="icon-btn srv-chev" id="srv-menu" aria-label="Server menu"><svg><use href="#i-down"/></svg></button>
+    </header>
+    <div class="banner" id="banner"><img alt="" id="banner-img"></div>
+    <button class="browse" id="browse"><svg class="b-ico"><use href="#i-sliders"/></svg><span>Browse Channels</span><svg class="b-chev"><use href="#i-right"/></svg><svg class="b-end"><use href="#i-right"/></svg></button>
+    <div class="chan-scroll" id="chans"></div>
+    <footer class="me" id="me">
+      <button class="me-user" id="me-user" aria-label="Edit your profile"><span class="av av-me" id="me-av"></span><span class="me-text"><b id="me-name">…</b><small id="me-status">Online</small></span></button>
+      <button class="icon-btn" id="btn-mic" aria-label="Join voice / mute microphone" title="Join voice / mute microphone"><svg><use href="#i-mic"/></svg></button>
+      <button class="icon-btn" id="btn-deaf" aria-label="Mute chat sounds" title="Mute chat sounds" aria-pressed="false"><svg><use href="#i-headphones"/></svg></button>
+      <button class="icon-btn" id="btn-gear" aria-label="Profile settings" title="Profile settings"><svg><use href="#i-gear"/></svg></button>
+    </footer>
+  </aside>
+
+  <main class="main" id="main">
+    <header class="top">
+      <button class="icon-btn only-small" id="btn-drawer" aria-label="Channels"><svg><use href="#i-menu"/></svg></button>
+      <svg class="top-hash"><use href="#i-hash"/></svg>
+      <h1 id="top-name">general</h1>
+      <i class="top-sep"></i>
+      <p id="top-topic">Talk about anything here!</p>
+      <div class="top-tools">
+        <button class="icon-btn" id="btn-manage" aria-label="Channel members and settings" title="Channel members and settings" hidden><svg><use href="#i-gear"/></svg></button>
+        <button class="icon-btn" id="btn-bell" aria-label="Mention alerts" title="Mention alerts"><svg><use href="#i-bell"/></svg></button>
+        <button class="icon-btn" id="btn-pins" aria-label="Pinned messages" title="Pinned messages"><svg><use href="#i-pin"/></svg></button>
+        <button class="icon-btn" id="btn-members" aria-label="Member list" title="Member list"><svg><use href="#i-users"/></svg></button>
+        <label class="search" id="search-box"><input id="search" type="search" placeholder="Search…" autocomplete="off" spellcheck="false" aria-label="Search this channel"><svg><use href="#i-search"/></svg></label>
+        <button class="icon-btn" id="btn-help" aria-label="Help" title="Help"><svg><use href="#i-helpfill"/></svg></button>
+      </div>
+    </header>
+    <div class="banner-note" id="note" role="status" hidden></div>
+    <div class="msgs" id="msgs" tabindex="0" aria-live="polite" aria-label="Messages"></div>
+    <button class="jump" id="jump" hidden><svg><use href="#i-down"/></svg><span id="jump-text">Jump to latest</span></button>
+    <div class="typing" id="typing" aria-live="polite"></div>
+    <div class="replying editing" id="editing" hidden><span>Editing message <small>Esc to cancel, Enter to save</small></span><button class="icon-btn" id="editing-x" aria-label="Cancel edit" type="button"><svg><use href="#i-x"/></svg></button></div>
+    <div class="replying" id="replying" hidden><span>Replying to <b id="replying-name"></b></span><button class="icon-btn" id="replying-x" aria-label="Cancel reply"><svg><use href="#i-x"/></svg></button></div>
+    <div class="replying attach" id="attach" hidden></div>
+    <input type="file" id="c-file" hidden>
+    <form class="composer" id="composer" autocomplete="off">
+      <button type="button" class="c-plus" id="c-plus" aria-label="Attach a file or add formatting" title="Attach a file or add formatting"><svg><use href="#i-plus"/></svg></button>
+      <textarea id="input" rows="1" maxlength="1000" placeholder="Message #general…" aria-label="Message"></textarea>
+      <div class="c-tools">
+        <button type="button" class="c-btn" id="c-gift" aria-label="Gift" title="Gift"><svg><use href="#i-gift"/></svg></button>
+        <button type="button" class="c-btn c-gif" id="c-gif" aria-label="GIF" title="GIF"><span>GIF</span></button>
+        <button type="button" class="c-btn" id="c-sticker" aria-label="Stickers" title="Stickers"><svg><use href="#i-sticker"/></svg></button>
+        <button type="button" class="c-btn" id="c-emoji" aria-label="Emoji" title="Emoji"><svg><use href="#i-smile"/></svg></button>
+      </div>
+    </form>
+  </main>
+
+  <aside class="members" id="members" aria-label="Members"></aside>
+</div>
+
+<footer class="taskbar" id="taskbar">
+  <button class="tb-start" data-go="home" title="HALO Home" aria-label="HALO Home"><svg class="halo-logo"><use href="#i-halo"/></svg></button>
+  <i class="tb-sep"></i>
+  <form class="tb-search" id="tb-search" autocomplete="off"><svg><use href="#i-search"/></svg><input id="tb-q" type="text" placeholder="Search HALO OS…" spellcheck="false" aria-label="Search HALO OS"></form>
+  <nav class="tb-apps" aria-label="Apps">
+    <button class="tb-app" data-go="bookmarks" title="Saved links" aria-label="Saved links"><svg class="fill"><use href="#t-folder"/></svg></button>
+    <button class="tb-app" data-go="newtab" title="Browser" aria-label="Browser"><svg class="fill"><use href="#t-browser"/></svg></button>
+    <button class="tb-app" data-go="cinema" title="Cinema" aria-label="Cinema"><svg class="fill"><use href="#t-store"/></svg></button>
+    <button class="tb-app active" data-go="chat" title="HALO Chat" aria-label="HALO Chat"><svg class="fill"><use href="#t-chat"/></svg></button>
+    <button class="tb-app" data-go="music" title="Music" aria-label="Music"><svg class="fill"><use href="#t-music"/></svg></button>
+    <button class="tb-app" data-go="video" title="Video" aria-label="Video"><svg class="fill"><use href="#t-video"/></svg></button>
+    <button class="tb-app" data-go="games" title="Games" aria-label="Games"><svg class="fill"><use href="#t-games"/></svg></button>
+    <button class="tb-app" data-go="settings" title="Settings" aria-label="Settings"><svg class="fill"><use href="#t-gear"/></svg></button>
+  </nav>
+  <div class="tb-tray">
+    <svg class="tray-chev"><use href="#i-up"/></svg>
+    <svg id="tray-wifi"><use href="#i-wifi"/></svg>
+    <button class="tray-btn" id="tray-vol" aria-label="Chat sounds" title="Chat sounds"><svg><use href="#i-volume"/></svg></button>
+    <svg id="tray-batt" class="tray-batt"><use href="#i-battery"/></svg>
+    <time class="tb-clock" id="clock"><b id="clock-t"></b><span id="clock-d"></span></time>
+  </div>
+</footer>
+
+<div class="pop" id="pop" hidden></div>
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+<dialog class="modal" id="modal"></dialog>
+<script type="module" src="/js/chat.js"></script>
+</body>
+</html>
