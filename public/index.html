@@ -4,7 +4,7 @@
   <script src="/js/app-mode.js"></script>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#04140c">
+  <meta name="theme-color" content="#000000">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="mobile-web-app-capable" content="yes">
@@ -20,10 +20,9 @@
     window.__haloUv = false;
     try { window.__haloUv = JSON.parse(localStorage.getItem("halo:settings") || "{}").proxy === "ultraviolet"; } catch (e) {}
   </script>
-  <link rel="preload" as="image" type="image/webp" href="/img/silk.webp" media="(min-aspect-ratio: 1/1)">
-  <link rel="preload" as="image" type="image/webp" href="/img/silk-portrait.webp" media="(max-aspect-ratio: 1/1)">
   <link rel="preload" href="/wisp-servers.json" as="fetch" crossorigin>
   <link rel="modulepreload" href="/js/app.js">
+  <script src="/js/starfield.js" defer></script>
   <link rel="preconnect" href="https://icons.duckduckgo.com">
   <link rel="prefetch" href="/scramjet/scramjet.js">
   <link rel="prefetch" href="/scramjet/scramjet.wasm">
@@ -73,12 +72,6 @@
     </defs>
   </svg>
 
-  <div class="silk" id="silk" aria-hidden="true">
-    <div class="silk-img"></div>
-    <div class="silk-sheen"></div>
-    <canvas id="sparkles"></canvas>
-  </div>
-
   <div id="app">
     <div class="movies-loading" id="movies-loading" aria-hidden="true"><div class="loading-halo">HALO</div><div class="loading-track"><i></i></div><span>PREPARING YOUR CINEMA</span></div>
     <aside id="sidebar" aria-label="HALO navigation">
@@ -112,6 +105,10 @@
     <header class="strip">
       <div class="tabs" id="tabs" role="tablist"></div>
       <button class="ibtn" id="new-tab" title="New tab (Ctrl+T)" aria-label="New tab"><svg><use href="#i-plus"/></svg></button>
+      <nav class="strip-links" aria-label="HALO links">
+        <a class="strip-link" href="/os" target="_top">HALO OS</a>
+        <a class="strip-link strong" href="/casino">Casino</a>
+      </nav>
     </header>
 
     <div class="toolbar">
@@ -139,146 +136,35 @@
     </div>
 
     <main id="viewport">
+      <div id="starfield" aria-hidden="true"></div>
       <section id="newtab" class="newtab">
-        <!-- Floating top chrome (Lumen-style) -->
-        <nav class="top-float" aria-label="HALO tools">
-          <div class="top-float-left">
-            <button type="button" class="home-pill active" id="float-home" title="Home">
-              <svg><use href="#i-home"/></svg><span>Home</span>
-            </button>
-            <div class="top-float-icons">
-              <button type="button" class="ibtn" id="float-search" title="Search" aria-label="Search"><svg><use href="#i-search"/></svg></button>
-              <button type="button" class="ibtn" id="float-games" title="Games" aria-label="Games"><svg><use href="#i-gamepad"/></svg></button>
-              <button type="button" class="ibtn" id="float-ai" title="HALO AI" aria-label="HALO AI"><svg><use href="#i-sparkle"/></svg></button>
-              <button type="button" class="ibtn" id="float-chat" title="Chat" aria-label="Chat"><svg><use href="#i-bubble"/></svg></button>
-              <button type="button" class="ibtn" id="float-bookmarks" title="Saved links" aria-label="Saved links"><svg><use href="#i-bag"/></svg></button>
-              <button type="button" class="ibtn" id="float-account" title="Account" aria-label="Account"><svg><use href="#i-user"/></svg></button>
-              <button type="button" class="ibtn" id="float-history" title="History" aria-label="History"><svg><use href="#i-window"/></svg></button>
-              <button type="button" class="ibtn" id="float-settings" title="Settings" aria-label="Settings"><svg><use href="#i-sun"/></svg></button>
-            </div>
-          </div>
-        </nav>
-        <div class="user-pill">
-          <span class="hello" id="user-count">User count: 1</span>
-          <button type="button" class="avatar" id="float-user" title="Account" aria-label="Account"><svg><use href="#i-user"/></svg></button>
-        </div>
-
-        <!-- Proxy status card (top right on wide screens) -->
-        <aside class="dash-status" id="dash-status" aria-label="Proxy status">
-          <div class="ds-head"><i class="dot" id="ds-dot"></i><b>Proxy Status</b><span class="ds-pill" id="ds-pill">Starting</span></div>
-          <div class="ds-metrics">
-            <div><small>Latency</small><b id="ds-latency">—</b></div>
-            <div><small>Requests</small><b id="ds-requests">0</b></div>
-          </div>
-          <svg class="ds-spark" id="ds-spark" viewBox="0 0 200 40" preserveAspectRatio="none" aria-hidden="true"><polyline id="ds-line" points="0,32 200,32"/></svg>
-          <button type="button" class="ds-more" id="ds-more">View Details <svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
-        </aside>
-
-        <!-- Hero -->
+        <!-- Hero: plain text wordmark (no logo image, no subtitle) -->
         <div class="hero">
           <div class="logo-wrap">
             <h1 class="logo" id="logo">HALO</h1>
-            <svg class="santa-hat" viewBox="0 0 120 100" aria-hidden="true">
-              <defs>
-                <linearGradient id="hatred" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff4a3d"/><stop offset=".55" stop-color="#d4121f"/><stop offset="1" stop-color="#8e0a14"/></linearGradient>
-                <radialGradient id="fur" cx=".4" cy=".35" r=".8"><stop offset="0" stop-color="#fff"/><stop offset=".7" stop-color="#f1ece4"/><stop offset="1" stop-color="#c9c1b6"/></radialGradient>
-              </defs>
-              <path d="M14 70 C18 38 40 16 70 14 C88 13 100 22 104 34 C96 30 88 30 82 34 C90 44 92 56 92 66 Z" fill="url(#hatred)"/>
-              <path d="M40 26 C55 18 72 17 84 22" stroke="#ff8a7a" stroke-width="3" fill="none" opacity=".55" stroke-linecap="round"/>
-              <rect x="6" y="60" width="94" height="24" rx="12" fill="url(#fur)" transform="rotate(-6 53 72)"/>
-              <circle cx="106" cy="38" r="11" fill="url(#fur)"/>
-            </svg>
-          </div>
-          <div class="logo-underline" aria-hidden="true"></div>
-          <div class="online-chip" id="online-chip" hidden>
-            <span class="online-dot"></span>
-            <span id="online-chip-text">Users online: —</span>
           </div>
         </div>
 
-        <!-- Main search -->
+        <!-- Main search: search icon + rounded field + circular arrow button -->
         <form id="home-form" class="launch-bar" autocomplete="off">
           <svg class="lead"><use href="#i-search"/></svg>
-          <input id="home-input" type="text" spellcheck="false" placeholder="Search the web…" aria-label="Search or enter URL">
-          <button type="submit" class="launch-btn" id="launch-btn" aria-label="Launch"><span class="launch-text">Launch</span><svg class="launch-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+          <input id="home-input" type="text" spellcheck="false" placeholder="Search privately" aria-label="Search or enter URL">
+          <button type="submit" class="launch-btn" id="launch-btn" aria-label="Search"><span class="launch-text">Search</span><svg class="launch-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
         </form>
 
-        <!-- Quick tiles -->
-        <div class="home-shortcuts" aria-label="Quick access">
-          <button type="button" class="home-shortcut" id="home-ai">
-            <svg><use href="#i-spark"/></svg>
-            <span><b>HALO AI</b><small>50+ free models · no key needed</small></span>
-          </button>
-          <button type="button" class="home-shortcut" id="home-library">
-            <svg><use href="#i-gamepad"/></svg>
-            <span><b>Game library</b><small>Find your next game</small></span>
-          </button>
-          <button type="button" class="home-shortcut" id="home-links">
-            <svg><use href="#i-bookmark"/></svg>
-            <span><b>Saved links</b><small>Open your bookmarks</small></span>
-          </button>
-          <button type="button" class="home-shortcut" id="home-cinema">
-            <svg><use href="#i-film"/></svg>
-            <span><b>Cinema</b><small>Movies &amp; trailers</small></span>
-          </button>
-        </div>
-
-        <!-- Default shortcuts -->
+        <!-- Pill shortcuts -->
         <div class="quick-row" id="quick-row" aria-label="Shortcuts">
-          <button type="button" class="qt" data-url="https://www.youtube.com/"><i class="qi qi-yt"><svg viewBox="0 0 24 24"><path d="M9 7l8 5-8 5z"/></svg></i><span>YouTube</span></button>
-          <button type="button" class="qt" data-url="https://discord.com/app"><i class="qi qi-dc"><svg><use href="#i-discord"/></svg></i><span>Discord</span></button>
-          <button type="button" class="qt" data-url="https://www.google.com/"><i class="qi qi-g">G</i><span>Google</span></button>
-          <button type="button" class="qt" data-url="https://www.roblox.com/"><i class="qi qi-rb"><b></b></i><span>Roblox</span></button>
-          <button type="button" class="qt" data-url="https://www.twitch.tv/"><i class="qi qi-tw"><svg viewBox="0 0 24 24"><path d="M5 4h14v10l-4 4h-3l-2 2H8v-2H5z"/></svg></i><span>Twitch</span></button>
-          <button type="button" class="qt qt-add" id="qt-add"><i class="qi"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></i><span>Add</span></button>
+          <button type="button" class="qt" id="home-newtab" title="Open a new tab (Ctrl+T)"><svg aria-hidden="true"><use href="#i-plus"/></svg><span>New tab</span></button>
+          <button type="button" class="qt" id="float-ai"><span>ProxAI</span></button>
+          <button type="button" class="qt" id="float-history"><span>History</span></button>
+          <button type="button" class="qt" id="float-settings"><span>Settings</span></button>
+          <button type="button" class="qt" id="home-api"><span>API</span></button>
         </div>
 
-        <!-- Dashboard cards -->
-        <div class="dash" id="dash">
-          <section class="dcard" aria-labelledby="dq-t">
-            <header><svg viewBox="0 0 24 24"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg><h2 id="dq-t">Quick Access</h2><button type="button" class="dlink" id="dq-manage">Manage ›</button></header>
-            <div class="dq-grid" id="dq-grid"></div>
-          </section>
-          <section class="dcard" aria-labelledby="dg-t">
-            <header><svg><use href="#i-gamepad"/></svg><h2 id="dg-t">Popular Games</h2><button type="button" class="dlink" id="dg-all">See All ›</button></header>
-            <div class="dg-grid" id="dg-grid"></div>
-          </section>
-          <section class="dcard dnews" aria-labelledby="dn-t">
-            <header><svg viewBox="0 0 24 24"><path d="M4 10v4h3l5 4V6L7 10zM16 9a4 4 0 0 1 0 6"/></svg><h2 id="dn-t">HALO News</h2></header>
-            <div class="dn-body">
-              <div class="dn-text">
-                <div class="dn-item"><b>Connection self-test</b><span>One tap checks Wisp, the Worker fallback, Google and YouTube.</span></div>
-                <div class="dn-item"><b>Smarter server picking</b><span>Wisp servers are now chosen by measured latency, with better recovery on mobile networks.</span></div>
-              </div>
-              <button type="button" class="dn-more" id="dn-more">Read More ›</button>
-            </div>
-          </section>
-        </div>
-
-        <section class="dstats" aria-label="Statistics">
-          <header><svg viewBox="0 0 24 24"><path d="M5 20V10M12 20V4M19 20v-7"/></svg><h2>Statistics</h2></header>
-          <div class="dstats-grid">
-            <div><small>Pages Loaded</small><b id="st-pages">0</b></div>
-            <div><small>Requests (this session)</small><b id="st-requests">0</b></div>
-            <div><small>Session Time</small><b id="st-time">0m</b></div>
-          </div>
-        </section>
-
-        <!-- Action pills -->
-        <div class="action-pills" aria-label="Quick actions">
-          <button type="button" class="action-pill" id="home-aboutblank" title="Open current page in about:blank"><span>Open in About:Blank</span>
-          </button>
-          <button type="button" class="action-pill" id="home-wallpapers" title="Wallpapers & Live OS"><span>Wallpapers &amp; Live OS</span>
-          </button>
-          <button type="button" class="action-pill" id="home-upload" title="Upload a custom wallpaper"><span>Upload Picture</span>
-          </button>
-          <button type="button" class="action-pill" id="home-lowdetail" title="Toggle low detail mode"><span id="lowdetail-label">Low Detail Mode: Off</span>
-          </button>
-        </div>
-
+        <!-- Favorites tiles: "+ Add Favorite" plus saved sites (filled in by renderFavs) -->
         <div class="favs" id="favs" aria-label="Favorites"></div>
 
-        <!-- Connection / engine report (collapsed) -->
+        <!-- Connection / engine report (collapsed; opens from the sidebar "Proxy" button) -->
         <section class="report" id="report">
           <button class="report-head" id="report-toggle" aria-expanded="false" aria-controls="report-body">
             <svg class="shield"><use href="#i-shield"/></svg>
@@ -311,15 +197,50 @@
           </div>
         </section>
 
-        <!-- Engine badge (bottom left) -->
-        <div class="engine-badge" id="status-chip" title="Proxy engine">
-          <span class="engine-label">ENGINE</span>
-          <i class="dot"></i>
-          <span id="status-chip-text">Starting</span>
+        <!-- Elements kept for existing scripts and Settings shortcuts (upload wallpaper, about:blank,
+             low detail, presence count, engine badge). Not part of the minimal home; never displayed. -->
+        <div class="legacy-home" hidden aria-hidden="true">
+          <button type="button" class="home-shortcut" id="home-ai"><span><b>HALO AI</b></span></button>
+          <button type="button" class="home-shortcut" id="home-library"><span><b>Game library</b></span></button>
+          <button type="button" class="home-shortcut" id="home-links"><span><b>Saved links</b></span></button>
+          <button type="button" class="home-shortcut" id="home-cinema"><span><b>Cinema</b></span></button>
+          <button type="button" id="qt-add">Add</button>
+          <button type="button" class="ibtn" id="float-home">Home</button>
+          <button type="button" class="ibtn" id="float-search">Search</button>
+          <button type="button" class="ibtn" id="float-games">Games</button>
+          <button type="button" class="ibtn" id="float-cinema">Cinema</button>
+          <button type="button" class="ibtn" id="float-bookmarks">Bookmarks</button>
+          <button type="button" class="ibtn" id="float-chat">Chat</button>
+          <button type="button" class="ibtn" id="float-account">Account</button>
+          <button type="button" class="avatar" id="float-user">Account</button>
+          <span id="user-count">User count: 1</span>
+          <div class="online-chip" id="online-chip" hidden><span id="online-chip-text">Users online: —</span></div>
+          <aside class="dash-status" id="dash-status" aria-hidden="true">
+            <i class="dot" id="ds-dot"></i><span id="ds-pill">Starting</span>
+            <b id="ds-latency">—</b><b id="ds-requests">0</b>
+            <svg class="ds-spark" id="ds-spark" viewBox="0 0 200 40" preserveAspectRatio="none"><polyline id="ds-line" points="0,32 200,32"/></svg>
+            <button type="button" id="ds-more">View Details</button>
+          </aside>
+          <div class="dash" id="dash" aria-hidden="true">
+            <button type="button" id="dq-manage">Manage</button>
+            <div class="dq-grid" id="dq-grid"></div>
+            <button type="button" id="dg-all">See All</button>
+            <div class="dg-grid" id="dg-grid"></div>
+            <button type="button" id="dn-more">Read More</button>
+          </div>
+          <section class="dstats" aria-hidden="true">
+            <b id="st-pages">0</b><b id="st-requests">0</b><b id="st-time">0m</b>
+          </section>
+          <div class="action-pills">
+            <button type="button" class="action-pill" id="home-aboutblank">Open in About:Blank</button>
+            <button type="button" class="action-pill" id="home-wallpapers">Wallpapers &amp; Live OS</button>
+            <button type="button" class="action-pill" id="home-upload">Upload Picture</button>
+            <button type="button" class="action-pill" id="home-lowdetail"><span id="lowdetail-label">Low Detail Mode: Off</span></button>
+          </div>
+          <div class="engine-badge" id="status-chip"><i class="dot"></i><span id="status-chip-text">Starting</span></div>
+          <time class="home-clock" id="home-clock"></time>
+          <button type="button" class="customize" id="customize">Customize</button>
         </div>
-
-        <time class="home-clock" id="home-clock" aria-hidden="true"></time>
-        <button class="customize" id="customize"><svg><use href="#i-pencil"/></svg><span>Customize</span></button>
       </section>
       <section id="movies" class="movies hidden" aria-label="HALO Cinema"><iframe id="cinema-frame" title="HALO Cinema" allow="autoplay *; encrypted-media *; fullscreen *; picture-in-picture *; clipboard-write *"></iframe></section>
       <section id="ai" class="ai-view hidden" aria-label="HALO AI"><iframe id="ai-frame" title="HALO AI" allow="microphone *; display-capture *; clipboard-write *; fullscreen *; autoplay *; encrypted-media *"></iframe></section>
@@ -383,9 +304,6 @@
 
   <script defer src="/js/wisp-picker.js"></script>
   <script defer src="/js/hybrid-transport.js"></script>
-  <script defer src="/js/silk.js"></script>
   <script type="module" src="/js/app.js"></script>
-  <a href="/os" target="_top" style="position:fixed;left:16px;bottom:16px;z-index:50;padding:10px 18px;border-radius:99px;background:#151411;color:#f6e2a4;text-decoration:none">HALO OS</a>
-  <a href="/casino" style="position:fixed;right:16px;bottom:16px;z-index:50;padding:10px 18px;border-radius:99px;background:linear-gradient(110deg,#a67c24,#f6e2a4,#b88d2e);color:#171003;font-weight:600;text-decoration:none">Casino</a>
 </body>
 </html>

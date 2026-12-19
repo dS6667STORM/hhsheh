@@ -5,7 +5,15 @@
 // what a badge is, or what a message looks like.
 
 export const MAX_TEXT = 1000;
-export const MAX_BIO = 120;
+export const MAX_BIO = 300;
+export const PROFILE_KINDS = ["avatar", "banner"];   // what a profile picture upload may be for
+export const PROFILE_IMG_MAX = 1.5 * 1024 * 1024;     // a profile picture or banner is capped at 1.5 MB
+export const isImgRef = (v) => typeof v === "string" && /^img:[0-9a-f]{32}$/.test(v);
+export const imgRefId = (v) => String(v).slice(4);
+// Local room only (no server to keep files): a small picture can ride along as a data URL.
+export const isLocalImg = (v) => typeof v === "string" && v.length <= 90000 && /^data:image\/(jpeg|png|webp|gif);base64,[A-Za-z0-9+\/=]+$/.test(v);
+export const BANNERS = ["", "linear-gradient(135deg,#5865f2,#8b5cf6)", "linear-gradient(135deg,#f093fb,#f5576c)", "linear-gradient(135deg,#4facfe,#00f2fe)", "linear-gradient(135deg,#43e97b,#38f9d7)", "linear-gradient(135deg,#fa709a,#fee140)", "linear-gradient(135deg,#0f2027,#2c5364)", "linear-gradient(135deg,#ff9a56,#ff3d6e)", "linear-gradient(135deg,#232526,#6b6f7a)", "linear-gradient(135deg,#c471f5,#fa71cd)", "linear-gradient(135deg,#1e3c72,#2a5298 50%,#7e57c2)"];
+export const cleanPronouns = (s) => String(s || "").replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, 20);
 export const MAX_PRIV = 5;            // private channels one person may create
 export const MAX_PRIV_MEMBERS = 25;   // people in one private channel
 export const MAX_CONVS = 100;         // DMs + private channels one person can have
@@ -204,6 +212,8 @@ export class ChatCore {
     const off = (await this.store.users(40)).filter((u) => !on.has(u.pid)).map((u) => ({ pid: u.pid, name: u.name, color: u.color, avatar: u.avatar, status: "", badge: this.badgeOf(u), online: false }));
     return [...on.values(), ...off];
   }
+  voiceDrop(pid) { for (const set of (this.voice || new Map()).values()) set.delete(pid); }
+  voiceState() { const rooms = {}; for (const [r, set] of (this.voice || new Map())) if (set.size) rooms[r] = [...set]; this.broadcast({ t: "voice", rooms }); }
   async presence() { this.broadcast({ t: "presence", members: await this.members() }); }
 
   async hello(conn, d) {
@@ -221,7 +231,7 @@ export class ChatCore {
     Object.assign(u, {
       name, seen: this.now(),
       color: COLORS.includes(d.color) ? d.color : (u.color || COLORS[0]),
-      avatar: AVATARS.includes(d.avatar) ? d.avatar : (u.avatar || ""),
+      avatar: isImgRef(u.avatar) || isLocalImg(u.avatar) ? u.avatar : AVATARS.includes(d.avatar) ? d.avatar : (u.avatar || ""),
       status: "status" in d ? cleanStatus(d.status) : (u.status || ""),
     });
     await this.store.saveUser(u);
@@ -242,8 +252,25 @@ export class ChatCore {
       const after = msgs.filter((m) => m.pid !== pid && m.id > String(seen[id] || ""));
       convs.push({ ...(await this.convView(c)), msgs, unread: after.length, mention: after.length > 0 && c.kind === "dm" || after.some((m) => mentions(m.text || "", name)) });
     }
-    conn.send({ t: "ready", you: { ...pub(conn.info), owner, bio: u.bio || "" }, members: await this.members(), chans, convs, upMax: this.uploadMax });
+    conn.send({ t: "ready", you: { ...pub(conn.info), owner, bio: u.bio || "", banner: u.banner || "", pronouns: u.pronouns || "", joined: u.joined || 0 }, members: await this.members(), chans, convs, upMax: this.uploadMax });
     await this.presence();
+  }
+
+
+  // Profile pictures and banners. The client uploads the picture first (kind=avatar|banner) and then names it here as "img:<id>".
+  // The server only accepts a picture this same person uploaded for this same purpose, and removes the one it replaces.
+  async setProfileImage(u, field, v) {
+    const kind = field, old = u[field] || "";
+    if (v === old) return;
+    let next = null;
+    if (v === "" || (field === "avatar" ? AVATARS.includes(v) : BANNERS.includes(v))) next = v;
+    else if (isImgRef(v) && this.store.fileMeta) {
+      const f = await this.store.fileMeta(imgRefId(v));
+      if (f && f.pid === u.pid && f.kind === kind && IMAGE_TYPES.includes(f.type)) { await this.store.markFile(f.id, "profile"); next = v; }
+    } else if (isLocalImg(v) && !this.store.fileMeta) next = v;
+    if (next === null) return;
+    u[field] = next;
+    if (isImgRef(old) && old !== next && this.store.dropFile) { try { await this.store.dropFile(imgRefId(old)); } catch {} }
   }
 
   rateOk(conn, text) {
@@ -316,18 +343,36 @@ export class ChatCore {
         const name = cleanName(d.name);
         if (name.length >= 2 && name !== me.name && !(RESERVED.has(name.toLowerCase()) && !me.owner)) u.name = this.uniqueName(name, me.pid);
         if (COLORS.includes(d.color)) u.color = d.color;
-        if (AVATARS.includes(d.avatar)) u.avatar = d.avatar;
+        if ("avatar" in d) await this.setProfileImage(u, "avatar", d.avatar);
         if ("status" in d) u.status = cleanStatus(d.status);
         if ("bio" in d) u.bio = cleanBio(d.bio);
+        if ("banner" in d) await this.setProfileImage(u, "banner", d.banner);
+        if ("pronouns" in d) u.pronouns = cleanPronouns(d.pronouns);
         await this.store.saveUser(u);
         conn.info = { ...conn.info, ...pub({ ...u, badge: this.badgeOf(u) }) };
         conn.save?.();
-        conn.send({ t: "you", you: { ...pub(conn.info), owner: me.owner, bio: u.bio || "" } });
+        conn.send({ t: "you", you: { ...pub(conn.info), owner: me.owner, bio: u.bio || "", banner: u.banner || "", pronouns: u.pronouns || "", joined: u.joined || 0 } });
         return this.presence();
+      }
+      case "vjoin": {
+        const room = VOICE.includes(d.room) ? d.room : null; if (!room) return;
+        this.voice = this.voice || new Map();
+        for (const [r, set] of this.voice) set.delete(me.pid);
+        const set = this.voice.get(room) || new Set(); const others = [...set].filter((x) => x !== me.pid);
+        set.add(me.pid); this.voice.set(room, set);
+        conn.send({ t: "vpeers", room, peers: others });
+        return this.voiceState();
+      }
+      case "vleave": { this.voiceDrop(me.pid); return this.voiceState(); }
+      case "vsig": {
+        const to = String(d.to || ""); if (JSON.stringify(d.data || "").length > 12000) return;
+        const inRoom = [...(this.voice || new Map()).values()].some((st) => st.has(me.pid) && st.has(to)); if (!inRoom) return;
+        for (const c of this.online()) if (c.info.pid === to) c.send({ t: "vsig", from: me.pid, data: d.data });
+        return;
       }
       case "whois": {
         const u = await this.store.user(String(d.pid || "")); if (!u) return conn.send({ t: "err", code: "no-user" });
-        return conn.send({ t: "whois", p: { ...pub({ ...u, badge: this.badgeOf(u) }), bio: u.bio || "", joined: u.joined || 0, online: this.online().some((o) => o.info.pid === u.pid) } });
+        return conn.send({ t: "whois", p: { ...pub({ ...u, badge: this.badgeOf(u) }), bio: u.bio || "", banner: u.banner || "", pronouns: u.pronouns || "", joined: u.joined || 0, online: this.online().some((o) => o.info.pid === u.pid) } });
       }
       case "dm": return this.onDm(conn, d);
       case "newpriv": return this.onNewPriv(conn, d);
@@ -365,7 +410,7 @@ export class ChatCore {
       const r = await this.store.get(conv.id, d.reply.id);
       if (r) reply = { id: r.id, name: r.name, text: (r.text || (r.file ? r.file.name : "") || (r.embed ? r.embed.title : "")).slice(0, 100) };
     }
-    const m = { id: this.nextId(), ch: conv.id, ts: this.now(), pid: me.pid, name: me.name, color: me.color, avatar: me.avatar, badge: me.badge, text, reply, embed: null, sticker: !!d.sticker && isOnlyEmoji(text), re: {} };
+    const m = { id: this.nextId(), ch: conv.id, ts: this.now(), pid: me.pid, name: me.name, color: me.color, avatar: isLocalImg(me.avatar) ? "" : me.avatar, badge: me.badge, text, reply, embed: null, sticker: !!d.sticker && isOnlyEmoji(text), re: {} };
     if (file) m.file = file;
     await this.store.add(m);
     this.broadcast({ t: "msg", m }, this.scope(conv));
@@ -373,7 +418,7 @@ export class ChatCore {
 
   /* ---- files ---- */
   // Called by the host (Durable Object) for POST /api/chat/upload: decides whether these bytes may be stored and what they are.
-  async prepareUpload(secret, rawName, bytes, now = this.now()) {
+  async prepareUpload(secret, rawName, bytes, now = this.now(), kind = "") {
     secret = String(secret || "");
     if (!this.uploadMax) return { err: "uploads-off", status: 503 };
     if (secret.length < 16 || secret.length > 80) return { err: "bad-secret", status: 401 };
@@ -388,13 +433,18 @@ export class ChatCore {
     if (BLOCKED_EXT.test(name)) return { err: "blocked-type", status: 415 };
     at.push(now); this.upAt.set(pid, at);
     const type = sniffImage(new Uint8Array(bytes, 0, Math.min(16, size))) || "application/octet-stream";
-    return { pid, name, type, size };
+    if (kind) {   // profile picture / banner: must be a real picture and small
+      if (!PROFILE_KINDS.includes(kind)) return { err: "bad-kind", status: 400 };
+      if (!IMAGE_TYPES.includes(type)) return { err: "not-image", status: 415 };
+      if (size > PROFILE_IMG_MAX) return { err: "too-big", status: 413 };
+    }
+    return { pid, name, type, size, kind };
   }
   // Attaches an uploaded file to a message: it must exist, belong to the sender and not be used yet.
   async takeFile(conn, id, convId) {
     if (!isFileId(id) || !this.store.fileMeta) return null;
     const f = await this.store.fileMeta(id);
-    if (!f || f.pid !== conn.info.pid || f.used) return null;
+    if (!f || f.pid !== conn.info.pid || f.used || f.kind) return null;
     await this.store.markFile(id, convId);
     return { id, name: f.name, size: f.size, type: f.type, img: IMAGE_TYPES.includes(f.type) };
   }
@@ -503,7 +553,7 @@ export class ChatCore {
 
   async leave(conn) {
     conn.gone = true;
-    if (conn.info?.pid) {
+    if (conn.info?.pid) { this.voiceDrop(conn.info.pid); this.voiceState();
       const u = await this.store.user(conn.info.pid);
       if (u) { u.seen = this.now(); await this.store.saveUser(u); }
     }

@@ -44,21 +44,19 @@ test('HALO boots, wires its UI and loads the game library', { skip: !chromium &&
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
 
-  await page.goto(base + '/', { waitUntil: 'domcontentloaded' });
+  await page.goto(base + '/?standalone=1', { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('#sidebar');
-  await page.waitForSelector('#url');
+  await page.waitForSelector('#home-input');
 
-  await page.click('#new-tab');
+  await page.click('#side-newtab', { force: true }); // the home screen animates, so Playwright never sees it as stable
   assert.ok((await page.locator('#side-tabs > *').count()) >= 1, 'a tab appears after New tab');
 
-  await page.click('#side-games');
-  await page.waitForFunction(() => document.body.innerText.length > 200, null, { timeout: 15000 });
 
   assert.deepEqual(errors, [], 'no uncaught page errors on boot');
 
   if (process.env.E2E_PROXY) {
-    await page.fill('#url', 'https://example.com');
-    await page.press('#url', 'Enter');
+    await page.fill('#home-input', 'https://example.com');
+    await page.press('#home-input', 'Enter');
     const frame = await page.waitForSelector('iframe', { timeout: 30000 });
     const inner = await frame.contentFrame();
     await inner.waitForSelector('text=Example Domain', { timeout: 45000 });

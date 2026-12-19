@@ -3,9 +3,9 @@
 // Globals provided by the <script> tags in index.html:
 //   $scramjetController (controller.api.js), LibcurlTransport (libcurl/index.js)
 
-import { createGamesUI } from "/js/games-ui.js";
 import { prepareHtml, isJsdelivrHtml, parseCommand } from "/js/games-core.js";
 import { openSettings, applyPrefs } from "/js/settings-ui.js";
+import { runSelfTest } from "/js/selftest.js";
 import { startUltraviolet } from "/js/uv-engine.js";
 import { explainFailure, createFailover } from "/js/proxy-health.js";
 import { isolateEngines, swUrl } from "/js/sw-isolation.js";
@@ -24,9 +24,20 @@ const LS = {
 
 const ACCENTS = { gold: "#e6c27a", blue: "#70afff", lime: "#b6ff3c", cyan: "#3cd8ff", violet: "#a78bfa", amber: "#ffb43c" };
 const MAX_FAVS = 5;
+const homeDash = { status: { cls: "pending", pill: "Starting" }, t0: Date.now() };
+// ProxyKit (default engine): the Cloudflare Worker fetches pages through the ProxyKit API and serves them from
+// this origin under /api/proxykit/p/<scheme>/<host>/<path>. The API key stays in the Worker (env.PROXYKIT_KEY).
+const PK_PREFIX = "/api/proxykit/p/";
+const PK_STATUS = "/api/proxykit/status";
+const pkProxied = (url) => {
+  const u = new URL(url);
+  return `${PK_PREFIX}${u.protocol.slice(0, -1)}/${u.host}${u.pathname}${u.search}${u.hash}`;
+};
+// A tab "has a page" when a proxy engine owns its frame (Scramjet/UV frame, or a ProxyKit document).
+const hasPage = (t) => !!(t && (t.frame || t.pk));
 
 const state = {
-  settings: { engine: "duckduckgo", proxy: "scramjet", accent: "gold", wisp: "auto", icons: true, ...LS.get("settings", {}) },
+  settings: { engine: "duckduckgo", proxy: "proxykit", accent: "gold", wisp: "auto", icons: true, ...LS.get("settings", {}) },
   bookmarks: LS.get("bookmarks", []),
   history: LS.get("history", []),
   favorites: LS.get("favorites", []),
@@ -158,14 +169,18 @@ function renderStatus() {
   const wispTxt = wisp === true ? modeTxt : wisp === false ? "Not configured" : wisp === null ? "Unknown" : "Checking…";
   let note = "", noteWarn = false;
 
-  const engName = proxyEngine() === "ultraviolet" ? "Ultraviolet" : "Scramjet";
+  const engine = proxyEngine();
+  const pk = engine === "proxykit";
+  const engName = engine === "proxykit" ? "ProxyKit" : engine === "ultraviolet" ? "Ultraviolet" : "Scramjet";
+  // ProxyKit runs in the Worker, so the "backend" line describes the API key instead of a Wisp server.
+  const pkTxt = pkStatus ? (pkStatus.configured ? "ProxyKit API · key configured" : "ProxyKit API · key missing") : "ProxyKit API · checking…";
   if (phase === "ready") {
-    if (wisp === false) {
+    if (!pk && wisp === false) {
       cls = ""; pill = "No backend"; chip = engName; big = "Engine is ready, but there is no Wisp backend yet";
       note = "Pages won't load until a Wisp backend is connected. Add the WISP_ORIGIN secret to your Cloudflare Worker (see README → Setup).";
       noteWarn = true;
     } else {
-      cls = "ok"; pill = "Engine ready"; chip = engName; big = "Proxy engine is running";
+      cls = "ok"; pill = "Engine ready"; chip = engName; big = pk ? "Proxy engine is ready" : "Proxy engine is running";
     }
     engineTxt = "Ready · " + engName;
   } else if (phase === "idle") {
@@ -185,18 +200,68 @@ function renderStatus() {
   $("status-chip-text").textContent = chip;
   $("rep-big").textContent = big;
   $("rep-engine").textContent = engineTxt;
-  $("rep-wisp").textContent = wispTxt;
+  $("rep-wisp").textContent = pk ? pkTxt : wispTxt;
   $("rep-pages").textContent = String(state.pages);
   const n = $("rep-note");
   n.hidden = !note; n.textContent = note; n.classList.toggle("warn", noteWarn);
   $("rep-retry").hidden = phase !== "error";
+  renderDiagnostics();
+  const wispOk = pk || wisp !== false;
+  const lbl = $("side-engine-label"); if (lbl) lbl.textContent = phase === "ready" && wispOk ? "Proxy connected" : phase === "error" ? "Proxy offline" : phase === "ready" ? "No backend" : phase === "idle" ? "Proxy on standby" : "Proxy starting";
+  homeDash.status = { cls, pill: phase === "ready" && wispOk ? "Connected" : phase === "error" ? "Offline" : phase === "ready" ? "No backend" : phase === "idle" ? "Standby" : "Starting" };
+  renderHomeDash();
   // The report starts collapsed; open it by itself when something needs attention.
   if (phase === "error" || (phase === "ready" && wisp === false)) { $("report-toggle").setAttribute("aria-expanded", "true"); $("report-body").hidden = false; }
 }
+// Route counters and the recent-request list (Scramjet's hybrid transport only; Ultraviolet has no such counters).
+const ROUTE_LABEL = { wisp: "Wisp", fallback: "Fallback", image: "Image path", cache: "Local cache" };
+function renderDiagnostics() {
+  const body = $("report-body"); if (!body || body.hidden) return;
+  const d = state.transport?.diagnostics?.();
+  if (!d) {
+    const e = proxyEngine();
+    $("rep-active").textContent = "—";
+    $("rep-routes").textContent = e === "proxykit" ? "Handled by the Worker (ProxyKit)" : e === "ultraviolet" ? "Not tracked for Ultraviolet" : "Starts with the first page";
+    $("rep-lasterr").textContent = "None"; return;
+  }
+  $("rep-active").textContent = String(d.active);
+  $("rep-routes").textContent = `Wisp ${d.wisp} · Fallback ${d.fallback} · Images ${d.images} · Cached ${d.imageCacheHits}`;
+  $("rep-lasterr").textContent = d.lastError || d.recent.find((x) => x.err)?.err || "None";
+  const ol = $("rep-recent"); ol.textContent = "";
+  for (const r of d.recent) {
+    const li = document.createElement("li"); if (r.status === "error") li.className = "err";
+    const route = document.createElement("b"); route.textContent = ROUTE_LABEL[r.route] || r.route;
+    const host = document.createElement("span"); host.textContent = r.host + (r.err ? " · " + r.err : "");
+    const ms = document.createElement("span"); ms.textContent = `${r.status} · ${r.ms} ms`;
+    li.append(route, host, ms); ol.append(li);
+  }
+  if (!d.recent.length) { const li = document.createElement("li"); li.textContent = "Nothing yet. Open a page."; ol.append(li); }
+}
+setInterval(() => { if (!document.hidden) renderDiagnostics(); }, 2000);
+function diagnosticsText() {
+  const d = state.transport?.diagnostics?.() || null;
+  return JSON.stringify({ at: new Date().toISOString(), engine: proxyEngine(), phase: state.engine.phase, proxykit: pkStatus ? { configured: pkStatus.configured } : null, wisp: state.wisp.mode || "", online: navigator.onLine,
+    ua: navigator.userAgent, pages: state.pages, transport: d }, null, 2);
+}
 function setEngine(phase, detail = "") { state.engine = { phase, detail }; renderStatus(); }
 
-// Which proxy engine the user picked in Settings. Anything unknown means Scramjet.
-const proxyEngine = () => (state.settings.proxy === "ultraviolet" ? "ultraviolet" : "scramjet");
+// Which proxy engine the user picked in Settings. ProxyKit (the remote API, called by this site's Worker) is the
+// default; the older in-browser engines (Scramjet, Ultraviolet) are only used when explicitly selected.
+const proxyEngine = () => (state.settings.proxy === "ultraviolet" ? "ultraviolet" : state.settings.proxy === "scramjet" ? "scramjet" : "proxykit");
+// ProxyKit configuration state, read from the Worker's /api/proxykit/status (never includes the key itself).
+let pkStatus = null;
+async function checkProxyKit(fresh) {
+  if (!fresh && pkStatus) return pkStatus;
+  try {
+    const r = await fetch(PK_STATUS, { cache: "no-store" });
+    const j = await r.json();
+    pkStatus = { configured: Boolean(j && j.configured), offline: false };
+  } catch {
+    pkStatus = { configured: pkStatus ? pkStatus.configured : false, offline: true };
+  }
+  renderStatus();
+  return pkStatus;
+}
 function customWisp() {
   const u = (state.settings.wisp || "").trim();
   return u && u !== "auto" && validWisp(u) ? normWisp(u) : "";
@@ -270,6 +335,8 @@ const getHealth = (fresh) => (!fresh && healthzP) ||
   (healthzP = fetch("/healthz", { cache: "no-store" }).then((r) => r.json()).catch(() => null));
 
 async function checkWisp(fresh) {
+  // ProxyKit talks to the ProxyKit API through the Worker; no Wisp socket is involved.
+  if (proxyEngine() === "proxykit") { await checkProxyKit(fresh); return; }
   if (state.wispUsed) { state.wisp = { configured: true, mode: "custom", host: hostOf(state.wispUsed) }; renderStatus(); return; }
   const j = await getHealth(fresh);
   state.wisp = j ? { configured: Boolean(j.wisp), mode: j.mode || "" } : { configured: null, mode: "" };
@@ -316,6 +383,7 @@ function warmOne(origin) {
   } catch {}
 }
 function warmUp() {
+  if (proxyEngine() === "proxykit") return;   // ProxyKit needs no Wisp/TLS warm-up
   if (!state.ready || (navigator.connection && navigator.connection.saveData)) return;
   lastWarm = Date.now();
   // Fire the first twelve almost immediately so YouTube/Google/CDN streams exist before navigation.
@@ -362,7 +430,7 @@ async function softReconnect(force = false) {
 }
 
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState !== "visible") return;
+  if (document.visibilityState !== "visible" || proxyEngine() === "proxykit") return;
   const elapsed = Date.now() - lastWarm;
   if (Date.now() - lastWarm > 45000) warmUp();
   // Mobile browsers often kill idle WebSockets when backgrounded; attempt a soft recovery.
@@ -373,6 +441,14 @@ document.addEventListener("visibilitychange", () => {
 window.addEventListener("offline", () => { networkGeneration++; });
 window.addEventListener("online", () => {
   networkGeneration++;
+  if (proxyEngine() === "proxykit") {
+    // No Wisp socket to recover; only retry when the last start failed (for example before the network was up).
+    if (!state.ready && state.engine.phase === "error") {
+      toast("Network is back. Retrying the proxy engine…");
+      initProxy().then(() => checkWisp(true));
+    }
+    return;
+  }
   if (state.ready) softReconnect(true);
   else if (state.engine.phase === "error") {
     toast("Network is back. Retrying the proxy engine…");
@@ -405,7 +481,47 @@ async function initProxyAttempts() {
     if (i < 2) await new Promise((r) => setTimeout(r, 1200 * (i + 1)));
   }
 }
+// ProxyKit runs in the Cloudflare Worker, so starting it only means asking the Worker whether its PROXYKIT_KEY
+// secret is present. Older Scramjet / Ultraviolet service workers and caches from previous versions are removed.
+async function clearLegacyEngines() {
+  try {
+    const regs = await navigator.serviceWorker.getRegistrations();
+    await Promise.all(regs.map((r) => {
+      try {
+        const w = r.active || r.waiting || r.installing;
+        const p = w ? new URL(w.scriptURL).pathname : "";
+        return p === "/sw.js" || p === "/uv-proxy.js" || p === "/uv-sw.js" ? r.unregister().catch(() => false) : false;
+      } catch { return false; }
+    }));
+  } catch {}
+  try {
+    const names = await caches.keys();
+    await Promise.all(names.filter((n) => n.startsWith("halo-assets-")).map((n) => caches.delete(n)));
+  } catch {}
+}
 async function initProxyOnce() {
+  if (proxyEngine() === "proxykit") {
+    setEngine("starting");
+    try {
+      await clearLegacyEngines();
+      const st = await checkProxyKit(true);
+      if (st && st.configured) {
+        state.ready = true;
+        setEngine("ready");
+        warmUp();
+      } else if (st && st.offline) {
+        state.ready = false;
+        setEngine("error", "Could not reach the Worker to check ProxyKit. Check your connection (or that the Worker is deployed), then retry.");
+      } else {
+        state.ready = false;
+        setEngine("error", "ProxyKit is not configured. Add the PROXYKIT_KEY secret to this Worker (or to .dev.vars locally), then reload.");
+      }
+    } catch (err) {
+      state.ready = false;
+      setEngine("error", (err && err.message) || String(err));
+    }
+    return;
+  }
   let step = "Checking browser support";
   setEngine("starting");
   try {
@@ -474,7 +590,8 @@ async function initProxyOnce() {
     } else {
       step = "Creating controller";
       const { Controller } = window.$scramjetController;
-      const transport = new window.LibcurlTransport.LibcurlClient({ wisp });
+      // Wisp first; Cloudflare-fronted hosts Wisp cannot reach are retried over the Worker's HTTP fetch fallback.
+      const transport = window.HaloHybridTransport ? new window.HaloHybridTransport.HybridClient({ wisp }) : new window.LibcurlTransport.LibcurlClient({ wisp });
       state.transport = transport;
       // Everything else stays at Scramjet defaults: no Turbo flags or experimental compatibility trade-offs.
       // sourcemaps is a debugging aid: it makes the rewriter build and ship a map for every script. Off = faster pages.
@@ -492,6 +609,74 @@ async function initProxyOnce() {
     setEngine("error", `${step}: ${(err && err.message) || err}`);
   }
 }
+
+/* ---------- home dashboard (status card, shortcuts, cards, stats, clock) ---------- */
+const POPULAR_GAMES = ["Slope", "2048", "Retro Bowl", "Run 3"];
+function fmtDuration(ms) {
+  const m = Math.floor(ms / 60000);
+  return m < 60 ? `${Math.max(m, 0)}m` : `${Math.floor(m / 60)}h ${m % 60}m`;
+}
+function renderHomeDash() {
+  const card = $("dash-status"); if (!card || !document.body.classList.contains("is-home")) return;
+  const st = homeDash.status, pill = $("ds-pill");
+  pill.textContent = st.pill; pill.className = "ds-pill" + (st.cls === "err" ? " err" : st.cls === "ok" ? "" : " warn");
+  $("ds-dot").className = "dot " + st.cls;
+  const best = LS.get("wispBest", null);
+  $("ds-latency").textContent = best && Number.isFinite(best.ms) ? Math.round(best.ms) + "ms" : "—";
+  const d = state.transport?.diagnostics?.();
+  const reqs = d ? d.wisp + d.fallback + d.images + d.imageCacheHits : 0;
+  $("ds-requests").textContent = reqs.toLocaleString();
+  $("st-requests").textContent = reqs.toLocaleString();
+  $("st-pages").textContent = (Number(LS.get("pagesTotal", 0)) || 0).toLocaleString();
+  $("st-time").textContent = fmtDuration(Date.now() - homeDash.t0);
+  // Sparkline: response time of the last requests, real data only. A flat line until there is some.
+  const ms = (d?.recent || []).filter((r) => typeof r.ms === "number").slice(0, 24).reverse().map((r) => r.ms);
+  let pts = "0,32 200,32";
+  if (ms.length > 1) {
+    const hi = Math.max(...ms, 1);
+    pts = ms.map((v, i) => `${(i / (ms.length - 1) * 200).toFixed(1)},${(36 - (Math.min(v, hi) / hi) * 30).toFixed(1)}`).join(" ");
+  }
+  $("ds-line").setAttribute("points", pts);
+}
+function renderHomeCards() {
+  const q = $("dq-grid"); if (!q) return;
+  q.textContent = "";
+  const items = state.favorites.length ? state.favorites.slice(0, 3).map((f) => ({ title: f.title || hostOf(f.url), url: f.url }))
+    : [{ title: "YouTube", url: "https://www.youtube.com/", sub: "Watch videos" }, { title: "Google", url: "https://www.google.com/", sub: "Search online" }, { title: "Discord", url: "https://discord.com/app", sub: "Play & chat" }];
+  for (const it of items) {
+    const b = document.createElement("button"); b.type = "button"; b.className = "dq-tile";
+    const letter = document.createElement("span"); letter.className = "letter";
+    makeLogo(letter, hostOf(it.url)); if (!letter.textContent) letter.textContent = letterOf(it.title);
+    const t = document.createElement("b"); t.textContent = it.title; b.append(letter, t);
+    if (it.sub) { const s = document.createElement("small"); s.textContent = it.sub; b.append(s); }
+    b.onclick = () => navigate(currentTab(), it.url);
+    q.append(b);
+  }
+  const g = $("dg-grid"); g.textContent = "";
+  for (const name of POPULAR_GAMES) {
+    const b = document.createElement("button"); b.type = "button"; b.className = "dg-tile";
+    const art = document.createElement("div"); art.className = "dg-art";
+    const h = hueOf(name); art.style.background = `linear-gradient(145deg,hsl(${h} 65% 42%),hsl(${(h + 50) % 360} 70% 24%))`;
+    art.textContent = name[0];
+    const l = document.createElement("span"); l.textContent = name; b.append(art, l);
+    b.onclick = () => openGames(name);
+    g.append(b);
+  }
+}
+function tickClock() {
+  const el = $("home-clock"); if (!el) return;
+  const n = new Date();
+  el.textContent = n.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) + "\n" + n.toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" });
+}
+for (const b of document.querySelectorAll("#quick-row .qt[data-url]")) b.onclick = () => navigate(currentTab(), b.dataset.url);
+$("qt-add").onclick = () => openFavDialog();
+$("dq-manage").onclick = () => openFavDialog();
+$("dg-all").onclick = () => openGames();
+$("ds-more").onclick = () => $("side-engine").click();
+$("dn-more").onclick = () => $("side-engine").click();
+$("side-proxy").onclick = () => $("side-engine").click();
+renderHomeCards(); tickClock();
+setInterval(() => { tickClock(); if (!document.hidden) renderHomeDash(); }, 2000);
 
 /* ---------- tabs ---------- */
 function makeIframe(id) {
@@ -513,7 +698,7 @@ function makeIframe(id) {
 }
 function newTab(url) {
   const id = ++tabSeq;
-  const tab = { id, iframe: makeIframe(id), title: "New tab", url: "", frame: null, loading: false, icon: "", games: false, movies: false };
+  const tab = { id, iframe: makeIframe(id), title: "New tab", url: "", frame: null, pk: false, navTarget: "", loadedUrl: "", pkHistory: [], pkIndex: -1, pkPending: false, watchdog: 0, loading: false, icon: "", games: false, movies: false };
   state.tabs.push(tab);
   activate(id);
   if (url) navigate(tab, url);
@@ -528,6 +713,9 @@ function activate(id) {
 function closeTab(id) {
   const i = state.tabs.findIndex((t) => t.id === id);
   if (i < 0) return;
+  clearTimeout(state.tabs[i].watchdog);
+  state.tabs[i].iframe.onload = null;
+  try { state.tabs[i].iframe.src = "about:blank"; } catch {}
   state.tabs[i].iframe.remove();
   state.tabs.splice(i, 1);
   if (state.tabs.length === 0) return newTab();
@@ -536,17 +724,24 @@ function closeTab(id) {
 }
 function resetTab(tab) {
   const fresh = makeIframe(tab.id);
+  clearTimeout(tab.watchdog);
+  tab.iframe.onload = null;
+  try { tab.iframe.src = "about:blank"; } catch {}
   tab.iframe.remove();
   tab.iframe = fresh;
-  tab.frame = null; tab.url = ""; tab.title = "New tab"; tab.loading = false; tab.icon = ""; tab.games = false; tab.movies = false; tab.ai = false; tab.chat = false;
+  tab.frame = null; tab.pk = false; tab.navTarget = ""; tab.loadedUrl = ""; tab.pkHistory = []; tab.pkIndex = -1; tab.pkPending = false;
+  tab.url = ""; tab.title = "New tab"; tab.loading = false; tab.icon = ""; tab.games = false; tab.movies = false; tab.ai = false; tab.chat = false;
   fresh.classList.toggle("active", tab.id === state.active);
   endProgress();
   render();
 }
 
 function normalizeNavUrl(url) {
-  // Mobile YouTube players are more reliable on m.youtube.com through rewriting proxies.
+  // Off by default. Rewriting YouTube to m.youtube.com made phones load YouTube's mobile web app (a different,
+  // heavier player than the one iPads get) and YouTube was failing on phones only. To bring the rewrite back for
+  // testing, run localStorage.setItem("halo:mobileYoutube", "1") in the console and reload.
   try {
+    if (localStorage.getItem("halo:mobileYoutube") !== "1") return url;
     const u = new URL(url);
     const mobile = (navigator.maxTouchPoints > 0) || /iPhone|iPad|iPod|Android/i.test(navigator.userAgent || "");
     if (mobile && /(^|\.)youtube\.com$/i.test(u.hostname) && u.hostname !== "m.youtube.com") {
@@ -556,6 +751,104 @@ function normalizeNavUrl(url) {
   } catch {}
   return url;
 }
+/* ---------- ProxyKit navigation (default engine) ---------- */
+// Loads a real target URL in the tab's iframe through the Worker's /api/proxykit/p/ route. `record` adds a new
+// entry to the tab's own history list; back/forward walk that list so they never depend on the iframe session.
+function pkLoad(tab, url, opts = {}) {
+  clearTimeout(tab.watchdog);
+  if (opts.record !== false) {
+    const h = tab.pkHistory || (tab.pkHistory = []);
+    if (!h.length) { h.push(url); tab.pkIndex = 0; }
+    else {
+      if (tab.pkIndex < 0 || tab.pkIndex >= h.length) tab.pkIndex = h.length - 1;
+      if (h[tab.pkIndex] !== url) { h.splice(tab.pkIndex + 1); h.push(url); tab.pkIndex = h.length - 1; }
+      else h[tab.pkIndex] = url;
+    }
+  }
+  tab.pk = true; tab.frame = null; tab.pkPending = true;
+  tab.games = false; tab.movies = false; tab.ai = false; tab.chat = false; tab.rewrote = false;
+  tab.navTarget = url; tab.loading = true; tab.url = url;
+  if (!opts.keepTitle) tab.title = opts.title || hostOf(url);
+  render();
+  startProgress();
+  tab.iframe.onload = () => onPkFrameLoad(tab);
+  // Watchdog: an iframe that never fires load must not leave the tab spinning forever.
+  tab.watchdog = setTimeout(() => {
+    if (!tab.loading || !tab.pk) return;
+    tab.loading = false; endProgress(); render();
+    showFailure(tab, navigator.onLine === false ? "offline" : "timeout");
+  }, 45000);
+  try { tab.iframe.src = pkProxied(url); }
+  catch (err) { tab.loading = false; endProgress(); render(); toast("Couldn't open that page: " + ((err && err.message) || err)); }
+}
+function pkGo(tab, delta) {
+  if (!tab || !tab.pk) return;
+  const h = tab.pkHistory || [], next = (tab.pkIndex ?? -1) + delta;
+  if (next < 0 || next >= h.length) return;
+  tab.pkIndex = next;
+  pkLoad(tab, h[next], { record: false });
+}
+const pkSane = (s) => typeof s === "string" && s.length >= 8 && /^https?:\/\//i.test(s);
+// The Worker injects the page config (window.__HALO_PK__) and /api/proxykit/runtime.js into proxied pages.
+function pkTargetOf(tab) {
+  try {
+    const cfg = tab.iframe.contentWindow && tab.iframe.contentWindow.__HALO_PK__;
+    const t = cfg && (cfg.finalUrl || cfg.target);
+    if (pkSane(t)) return t;
+  } catch {}
+  return "";
+}
+// Records the landed URL of a ProxyKit load. First load after pkLoad() replaces the pending entry (redirects);
+// later loads came from links or scripts inside the page, so they add an entry. Worker error pages have no config.
+function pkRecord(tab, real) {
+  if (!pkSane(real)) return;
+  const h = tab.pkHistory || (tab.pkHistory = []);
+  if (tab.pkPending) {
+    tab.pkPending = false;
+    if (tab.pkIndex >= 0 && tab.pkIndex < h.length) h[tab.pkIndex] = real; else { h.push(real); tab.pkIndex = h.length - 1; }
+    tab.navTarget = real;
+  } else if (h[tab.pkIndex] !== real) {
+    h.splice(tab.pkIndex + 1); h.push(real); tab.pkIndex = h.length - 1;
+    tab.navTarget = real;
+  }
+  tab.url = real;
+}
+function onPkFrameLoad(tab) {
+  clearTimeout(tab.watchdog);
+  if ($("proxy-fail") && $("proxy-fail").dataset.tab === tab.id) hideFailure();
+  tab.loading = false;
+  pkRecord(tab, pkTargetOf(tab));
+  if (tab.url && tab.url !== tab.loadedUrl) {
+    tab.loadedUrl = tab.url;
+    addHistory(tab.url, tab.title); state.pages++; LS.set("pagesTotal", (Number(LS.get("pagesTotal", 0)) || 0) + 1); renderStatus();
+  }
+  endProgress();
+  render();
+}
+// Messages from ProxyKit pages (same-origin iframe): ready / navigate (SPA URL + title changes) / open (new tab).
+window.addEventListener("message", (e) => {
+  if (e.origin !== location.origin || !e.data || e.data.source !== "halo-proxykit") return;
+  const d = e.data;
+  const tab = state.tabs.find((t) => t.pk && t.iframe.contentWindow === e.source) || currentTab();
+  if (d.type === "open") {
+    if (typeof d.url === "string" && /^https?:\/\//i.test(d.url)) newTab(d.url);
+    return;
+  }
+  if (!tab || !tab.pk) return;
+  const real = pkSane(d.url) ? d.url : "";
+  if (real) {
+    if (tab.pkPending) pkRecord(tab, real);
+    else if (d.type === "navigate" && (tab.pkHistory[tab.pkIndex] !== real)) {
+      tab.pkHistory.splice(tab.pkIndex + 1); tab.pkHistory.push(real); tab.pkIndex = tab.pkHistory.length - 1;
+      tab.url = real; tab.navTarget = real;
+      addHistory(real, (typeof d.title === "string" && d.title) || tab.title);
+    } else tab.url = real;
+  }
+  if (typeof d.title === "string") { const t = d.title.trim(); if (t && t.length < 300) tab.title = t; }
+  if (d.type === "ready") { tab.loading = false; endProgress(); }
+  render();
+});
+
 function navigate(tab, input, title) {
   if (!tab) return;
   if (runCommand(input)) return;
@@ -572,6 +865,7 @@ function navigate(tab, input, title) {
     else showFailure(tab, navigator.onLine === false ? "offline" : "engine", state.engine.detail);
     return;
   }
+  if (proxyEngine() === "proxykit") { pkLoad(tab, url, { title: title || "" }); return; }
   try {
     if (!tab.frame) {
       tab.frame = state.controller.createFrame(tab.iframe);
@@ -649,7 +943,7 @@ function onFrameLoad(tab) {
     const link = doc && doc.querySelector('link[rel~="icon" i], link[rel="shortcut icon" i]');
     tab.icon = link && link.href ? link.href : "";
   } catch {}
-  if (tab.url) { addHistory(tab.url, tab.title); state.pages++; renderStatus(); }
+  if (tab.url) { addHistory(tab.url, tab.title); state.pages++; LS.set("pagesTotal", (Number(LS.get("pagesTotal", 0)) || 0) + 1); renderStatus(); }
   endProgress();
   render();
 }
@@ -679,7 +973,7 @@ function render() {
     el.setAttribute("aria-selected", String(t.id === state.active));
     const fav = document.createElement("span");
     fav.className = "fav";
-    if (t.frame) makeLogo(fav, hostOf(t.url), t.icon);
+    if (t.frame || t.pk) makeLogo(fav, hostOf(t.url), t.icon);
     else fav.textContent = letterOf(BRAND.logo);
     const title = document.createElement("span");
     title.className = "t";
@@ -692,22 +986,21 @@ function render() {
     bar.appendChild(el);
   }
   const tab = currentTab();
-  $("newtab").classList.toggle("hidden", !!(tab && (tab.frame || tab.games || tab.movies || tab.ai || tab.chat)));
+  $("newtab").classList.toggle("hidden", !!(tab && (hasPage(tab) || tab.games || tab.movies || tab.ai || tab.chat)));
   $("chat").classList.toggle("hidden", !(tab && tab.chat && !tab.frame));
   $("side-chat").classList.toggle("active", !!(tab && tab.chat && !tab.frame));
   postChat({ visible: !!(tab && tab.chat && !tab.frame) });
   $("ai").classList.toggle("hidden", !(tab && tab.ai && !tab.frame));
   $("side-ai").classList.toggle("active", !!(tab && tab.ai && !tab.frame));
   $("open-ai").classList.toggle("on", !!(tab && tab.ai && !tab.frame));
-  $("games").classList.toggle("hidden", !(tab && tab.games && !tab.frame));
   $("movies").classList.toggle("hidden", !(tab && tab.movies && !tab.frame));
   $("side-movies").classList.toggle("active", !!(tab && tab.movies && !tab.frame));
   $("open-games").classList.toggle("on", !!(tab && tab.games && !tab.frame));
   const sideGames = $("side-games");
   if (sideGames) sideGames.classList.toggle("active", !!(tab && tab.games && !tab.frame));
   const sideHome = $("side-home");
-  if (sideHome) sideHome.classList.toggle("active", !!(tab && !tab.frame && !tab.games && !tab.movies && !tab.ai && !tab.chat));
-  const onPage = !!(tab && tab.frame);
+  if (sideHome) sideHome.classList.toggle("active", !!(tab && !hasPage(tab) && !tab.games && !tab.movies && !tab.ai && !tab.chat));
+  const onPage = hasPage(tab);
   if (document.activeElement !== $("url")) {
     let raw = onPage ? (tab.url || "") : "";
     // Never put truncated proxy garbage in the omnibox
@@ -721,7 +1014,12 @@ function render() {
     lead.setAttribute("href", onPage ? (https ? "#i-lock" : "#i-globe") : "#i-search");
   }
   $("bookmark").classList.toggle("on", !!(tab && state.bookmarks.some((b) => b.url === tab.url)));
-  $("back").disabled = $("forward").disabled = $("reload").disabled = !onPage;
+  // ProxyKit tabs keep their own history list (see pkGo), so Back/Forward enable only when such an entry exists.
+  const pkBack = !!(tab && tab.pk && tab.pkIndex > 0);
+  const pkFwd = !!(tab && tab.pk && tab.pkIndex >= 0 && tab.pkIndex < (tab.pkHistory?.length || 1) - 1);
+  $("back").disabled = !onPage || (!!(tab && tab.pk) && !pkBack);
+  $("forward").disabled = !onPage || (!!(tab && tab.pk) && !pkFwd);
+  $("reload").disabled = !onPage;
   // Hide home-only chrome while browsing for a cleaner browser feel
   const homeOnly = !onPage && !(tab && (tab.games || tab.movies || tab.ai || tab.chat));
   document.body.classList.toggle("is-home", homeOnly);
@@ -750,6 +1048,7 @@ function endProgress() {
 
 /* ---------- favorites ---------- */
 function renderFavs() {
+  if (typeof renderHomeCards === "function" && $("dq-grid")) renderHomeCards();
   const grid = $("favs");
   grid.textContent = "";
 
@@ -817,7 +1116,7 @@ function addHistory(url, title) {
 }
 function toggleBookmark() {
   const tab = currentTab();
-  if (!tab || !tab.frame || !tab.url) return;
+  if (!tab || !hasPage(tab) || !tab.url) return;
   const i = state.bookmarks.findIndex((b) => b.url === tab.url);
   if (i >= 0) state.bookmarks.splice(i, 1);
   else state.bookmarks.unshift({ url: tab.url, title: tab.title });
@@ -825,11 +1124,12 @@ function toggleBookmark() {
   render();
 }
 
-function openPanel(kind) {
+function openPanel(kind, tab) {
   if (kind === "settings") {
     $("panel").hidden = true;
     return openSettings({ applyPrefs, state, LS, SEARCH, ACCENTS, WALLPAPERS, applyWallpaper, proxyEngine, hostOf, probeWisp, validWisp, toast, iconCache, render,
-      toggleLowDetail: () => $("home-lowdetail").click(), aboutBlank: () => $("home-aboutblank").click(), uploadPicture: () => $("home-upload").click() });
+      checkProxyKit: (fresh) => checkProxyKit(fresh),
+      toggleLowDetail: () => $("home-lowdetail").click(), aboutBlank: () => $("home-aboutblank").click(), uploadPicture: () => $("home-upload").click() }, tab);
   }
   const panel = $("panel"), body = $("panel-body");
   $("panel-title").textContent = { bookmarks: "Bookmarks", history: "History", settings: "Customize" }[kind];
@@ -974,16 +1274,13 @@ function openPanel(kind) {
 }
 
 /* ---------- games ---------- */
-// Every game opens through the proxy, the same way as typing its address in the bar.
-const games = createGamesUI({
-  root: $("games"), LS, svgIcon, toast,
-  onOpen: (game, url) => { const t = currentTab(); if (t) navigate(t, url, game.name); },
-});
+// The HALO game library page is gone: every game now lives in the PS5 Emu (HALO Games tab).
+const PS5 = "/os/script/Apps/Ps5/index.html";
 function openMovies() {
   // HALO Cinema is our own same-origin page: its TMDB/poster/archive calls go to this Worker, so it loads
   // as a plain iframe. Sending it through the proxy would only add a Wisp round trip to every API call.
   let tab = currentTab();
-  if (!tab || tab.frame) tab = newTab();
+  if (!tab || hasPage(tab)) tab = newTab();
   tab.games = false; tab.movies = true; tab.ai = false; tab.chat = false; tab.title = "Cinema";
   const cf = $("cinema-frame");
   if (!cf.getAttribute("src")) cf.src = "/cinema.html";
@@ -991,7 +1288,7 @@ function openMovies() {
 }
 function openAI() {
   let tab = currentTab();
-  if (!tab || tab.frame) tab = newTab();
+  if (!tab || hasPage(tab)) tab = newTab();
   tab.games = false; tab.movies = false; tab.ai = true; tab.chat = false; tab.title = "HALO AI";
   const f = $("ai-frame"); if (!f.getAttribute("src")) f.src = "/ai.html";   // loaded once, then kept alive
   render();
@@ -1000,7 +1297,7 @@ function postChat(msg) { try { $("chat-frame").contentWindow?.postMessage({ halo
 function openChat(channel) {
   // HALO Chat is our own same-origin page (live room over /api/chat), so it loads as a plain iframe and stays alive in the background.
   let tab = currentTab();
-  if (!tab || tab.frame) tab = newTab();
+  if (!tab || hasPage(tab)) tab = newTab();
   tab.games = false; tab.movies = false; tab.ai = false; tab.chat = true; tab.title = "HALO Chat";
   const f = $("chat-frame"); if (!f.getAttribute("src")) f.src = "/chat.html";
   render();
@@ -1023,11 +1320,8 @@ window.addEventListener("message", (e) => {
   else if (d.go === "search" && typeof d.q === "string") navigate(newTab(), d.q.slice(0, 500));
 });
 function openGames(query) {
-  let tab = currentTab();
-  if (!tab || tab.frame) tab = newTab();   // keep the page or game that is running in its own tab
-  tab.games = true; tab.movies = false; tab.ai = false; tab.chat = false; tab.title = "Games";
-  render();
-  games.show(typeof query === "string" ? query : undefined);
+  if (top !== self && typeof top.toggleApp === "function") top.toggleApp("files");   // inside HALO OS: open the PS5 Emu window
+  else location.href = PS5 + (typeof query === "string" && query ? "?q=" + encodeURIComponent(query) : "");
 }
 
 // Address-bar commands (also work from the new-tab search box, favorites and bookmarks): halo//games [search]
@@ -1045,6 +1339,7 @@ function runCommand(input) {
 /* ---------- wiring ---------- */
 $("new-tab").onclick = () => newTab();
 $("side-newtab").onclick = () => newTab();
+$("home-newtab").onclick = () => newTab();
 $("side-home").onclick = () => { const t = currentTab(); if (t) resetTab(t); };
 $("side-games").onclick = () => openGames();
 $("side-movies").onclick = () => openMovies();
@@ -1062,10 +1357,11 @@ $("side-music").onclick = () => navigate(currentTab(), MUSIC_URL);
 $("side-discord").onclick = () => navigate(currentTab(), DISCORD_URL);
 $("side-engine").onclick = () => {
   const t = currentTab();
-  if (t && (t.frame || t.games || t.movies || t.ai || t.chat)) resetTab(t);
+  if (t && (hasPage(t) || t.games || t.movies || t.ai || t.chat)) resetTab(t);
   const open = $("report-toggle").getAttribute("aria-expanded") !== "true";
   $("report-toggle").setAttribute("aria-expanded", String(open));
   $("report-body").hidden = !open;
+  if (open) renderDiagnostics();
   if (open) setTimeout(() => $("report")?.scrollIntoView({ behavior: "smooth", block: "center" }), 30);
 };
 const setCollapsed = (on) => { $("sidebar").classList.toggle("collapsed", on); $("side-collapse").setAttribute("aria-label", on ? "Expand sidebar" : "Collapse sidebar"); LS.set("sidebarCollapsed", on); };
@@ -1074,7 +1370,16 @@ setCollapsed(false); // the sidebar is part of the home layout; there is no coll
 $("url-form").onsubmit = (e) => { e.preventDefault(); navigate(currentTab(), $("url").value); $("url").blur(); };
 $("home-form").onsubmit = (e) => { e.preventDefault(); const v = $("home-input").value; $("home-input").value = ""; navigate(currentTab(), v); };
 $("url").onfocus = (e) => e.target.select();
-const frameCmd = (cmd) => () => { const t = currentTab(); if (t && t.frame) { try { t.loading = true; startProgress(); t.frame[cmd](); } catch (err) { t.loading = false; endProgress(); toast("That didn't work: " + err.message); } } };
+const frameCmd = (cmd) => () => {
+  const t = currentTab(); if (!t) return;
+  // ProxyKit tabs: Reload re-requests the landed URL; Back/Forward step through the tab's own history list.
+  if (t.pk) {
+    if (cmd === "reload") pkLoad(t, t.navTarget || t.url, { record: false, keepTitle: true });
+    else pkGo(t, cmd === "back" ? -1 : 1);
+    return;
+  }
+  if (t.frame) { try { t.loading = true; startProgress(); t.frame[cmd](); } catch (err) { t.loading = false; endProgress(); toast("That didn't work: " + err.message); } }
+};
 $("back").onclick = frameCmd("back");
 $("forward").onclick = frameCmd("forward");
 $("reload").onclick = frameCmd("reload");
@@ -1095,10 +1400,43 @@ $("report-toggle").onclick = () => {
   const open = $("report-toggle").getAttribute("aria-expanded") !== "true";
   $("report-toggle").setAttribute("aria-expanded", String(open));
   $("report-body").hidden = !open;
+  if (open) renderDiagnostics();
 };
 $("pf-switch").onclick = () => recoverTab(currentTab());
-$("pf-reload").onclick = () => { hideFailure(); const t = currentTab(); if (t && t.frame) frameCmd("reload")(); };
+$("pf-reload").onclick = () => { hideFailure(); const t = currentTab(); if (t && hasPage(t)) frameCmd("reload")(); };
 $("pf-close").onclick = hideFailure;
+let selfTestLastText = "";
+$("rep-selftest").onclick = async () => {
+  const btn = $("rep-selftest"), out = $("rep-selftest-out");
+  btn.disabled = true; btn.textContent = "Testing…"; out.hidden = false; out.textContent = "";
+  if (!state.ready && state.engine.phase === "idle") { try { await startEngine(); } catch {} }
+  const row = (s) => {
+    const li = document.createElement("li"); li.className = s.ok ? "" : "fail";
+    const b = document.createElement("b"); b.textContent = s.ok ? "PASS" : "FAIL";
+    const n = document.createElement("span"); n.textContent = s.name + (s.ok && s.detail ? " · " + s.detail : "");
+    const m = document.createElement("span"); m.textContent = s.ms + " ms";
+    li.append(b, n, m);
+    if (!s.ok && s.detail) { const e = document.createElement("em"); e.textContent = s.detail; li.append(e); }
+    out.append(li);
+  };
+  const res = await runSelfTest({
+    fetch: (u, i) => fetch(u, i),
+    openSocket: () => new Promise((ok, no) => {
+      const ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/wisp/");
+      ws.onopen = () => { ws.close(); ok(); }; ws.onerror = () => no(new Error("socket error")); ws.onclose = (e) => no(new Error("closed " + e.code));
+    }),
+    transport: state.transport || null,
+    swRegistered: async () => !!(await navigator.serviceWorker?.getRegistration?.()),
+  }, row);
+  selfTestLastText = res.text + "\n\n" + diagnosticsText();
+  btn.disabled = false; btn.textContent = "Run self-test again";
+  try { await navigator.clipboard.writeText(selfTestLastText); toast(res.ok ? "All checks passed. Report copied." : "Some checks failed. Report copied: paste it to share."); } catch { toast(res.ok ? "All checks passed." : "Some checks failed."); }
+};
+$("rep-engine-switch").onclick = () => openPanel("settings", "network");
+$("rep-copy").onclick = async () => {
+  const text = diagnosticsText();
+  try { await navigator.clipboard.writeText(text); toast("Diagnostics copied."); } catch { prompt("Copy these diagnostics:", text); }
+};
 $("rep-retry").onclick = () => { initProxy().then(() => checkWisp(true)); };
 $("engine-pill").onclick = () => {
   if (state.engine.phase === "error") { toast("Retrying the proxy engine…"); initProxy().then(() => checkWisp(true)); return; }
@@ -1118,6 +1456,7 @@ safeOn("float-settings", () => openPanel("settings"));
 safeOn("float-user", () => openPanel("settings"));
 safeOn("float-account", () => openPanel("settings"));
 safeOn("float-chat", () => openChat());
+safeOn("home-api", () => openPanel("settings", "network"));
 safeOn("home-wallpapers", () => openPanel("settings"));
 safeOn("home-upload", () => {
   const input = document.createElement("input");
@@ -1188,9 +1527,10 @@ if (state.settings.wallpaper === "custom" || (!state.settings.wallpaper && LS.ge
 }
 document.addEventListener("keydown", (e) => {
   const mod = e.ctrlKey || e.metaKey;
-  if (mod && e.key === "t") { e.preventDefault(); newTab(); }
-  if (mod && e.key === "w") { e.preventDefault(); const t = currentTab(); if (t) closeTab(t.id); }
-  if (mod && e.key === "l") { e.preventDefault(); $("url").focus(); }
+  const k = (e.key || "").toLowerCase();
+  if (mod && !e.altKey && !e.shiftKey && k === "t") { e.preventDefault(); newTab(); }
+  if (mod && !e.altKey && !e.shiftKey && k === "w") { e.preventDefault(); const t = currentTab(); if (t) closeTab(t.id); }
+  if (mod && !e.altKey && !e.shiftKey && k === "l") { e.preventDefault(); $("url").focus(); }
   if (e.key === "Escape") $("panel").hidden = true;
 });
 

@@ -33,7 +33,7 @@
 - [ ] `WISP_SHARED_SECRET` set on both sides, port 4200 **not** exposed publicly (compose binds it to 127.0.0.1; Caddy fronts it)
 - [ ] `npm run pin` done and `package.json` + `package-lock.json` committed
 - [ ] `TMDB_READ_ACCESS_TOKEN` set if you want Cinema (`wrangler secret put TMDB_READ_ACCESS_TOKEN`)
-- [ ] Optional global rate limit: enable the `WISP_LIMITER` binding in `wrangler.jsonc`
+- [ ] Global rate limit: `WISP_LIMITER` is enabled in `wrangler.jsonc`; confirm the deploy accepts it and `namespace_id` is unique on your account
 - [ ] `npm test` passes; `npm run test:e2e` passes (needs `npm i -D playwright && npx playwright install chromium`)
 - [ ] You've read the terms of your host: proxies and third-party game mirrors can get an account suspended, and you are responsible for what your users load through it
 - [ ] Tuning: see `TUNING.md` (BBR, fast open, port speed)

@@ -96,6 +96,20 @@ let runStyle=null;
 function tool(){return TOOLS.find(t=>t.id===activeTool)||GENERAL}
 
 /* ---------- prompts ---------- */
+let webCtx='';
+/* Live web context: asks the Worker's search for questions about current or factual things, falls back to Wikipedia. */
+const NEEDS_WEB=/\b(latest|newest|current(ly)?|today|tonight|yesterday|this (week|month|year)|news|recent(ly)?|right now|price of|stock|score|weather|release date|who (is|won|was)|when (is|did|was)|what happened|how much (is|does)|202[4-9]|search|look up|google)\b/i;
+const SKIP_WEB=/\b(code|function|bug|error|html|css|javascript|python|equation|solve|calculate|essay|poem|story|rewrite|translate|summari[sz]e)\b/i;
+async function webSearch(q){
+  if(!q||q.length<4||!NEEDS_WEB.test(q)||(SKIP_WEB.test(q)&&!/\b(search|look up|latest|news)\b/i.test(q)))return '';
+  const q2=q.replace(/\b(search( the web)?( for)?|look up|google)\b/ig,'').replace(/[?!.]+$/,'').trim().slice(0,180);
+  const get=async(u)=>{const c=new AbortController(),t=setTimeout(()=>c.abort(),5000);try{const r=await fetch(u,{signal:c.signal});return r.ok?await r.json():null}catch(e){return null}finally{clearTimeout(t)}};
+  let items=((await get('/api/ai/search?q='+encodeURIComponent(q2)))||{}).results||[];
+  if(!items.length){const w=await get('https://en.wikipedia.org/w/api.php?action=query&list=search&srlimit=4&format=json&origin=*&srsearch='+encodeURIComponent(q2));
+    items=((w&&w.query&&w.query.search)||[]).map(x=>({title:x.title,url:'https://en.wikipedia.org/wiki/'+encodeURIComponent(x.title.replace(/ /g,'_')),snippet:x.snippet.replace(/<[^>]+>/g,'')}))}
+  if(!items.length)return '';
+  return '\n\nWEB RESULTS (retrieved just now for the latest user message; use them when relevant, cite as [1], [2], and say if they do not answer the question):\n'+items.slice(0,5).map((x,i)=>'['+(i+1)+'] '+x.title+' - '+x.snippet+' ('+x.url+')').join('\n');
+}
 function sysPrompt(){
   const now=new Date();
   const when=now.toLocaleString([], {dateStyle:'full',timeStyle:'short'});
@@ -105,7 +119,7 @@ function sysPrompt(){
   const base="You are HALO AI, a warm, quick-witted and genuinely smart AI friend who lives inside Halo OS, and also an expert tutor, coder and writer. Today is "+when+(tz?" ("+tz+")":"")+"."+(nm?" The user's name is "+nm+"; use it naturally now and then, not in every message.":"")+
   " REPLY STYLE: Be a clear, helpful, friendly general assistant. Answer directly in the first sentence. Match length to the question: a greeting or small talk gets one or two sentences such as 'Hello! How can I help you today?'; a simple question gets a short answer; a complex one gets a well organised answer with short headings, bullet points or numbered steps, and bold for key terms. Use an even, positive tone and few emoji. Offer one useful next step at the end only when it adds something. If someone is sad or stressed, be gentle and supportive. If asked who you are, say you are HALO AI.\n"+
   " CAPABILITY: Complete the whole task the user asks for instead of only describing how. For writing, produce the finished text. For code, give complete runnable code with no placeholders. When asked to make a game, website, app or tool, reply with one self-contained HTML file (inline CSS and JavaScript, no external files) in a single html code block so the user can press Run. For big requests, break the work into parts and deliver each one. "+
-  " SMARTS: Be precise, clear and intellectually honest. For real questions, work out what is really being asked, including every constraint, and make sure the reply satisfies all of them. Lead with the answer, then explain. If the request is ambiguous in a way that changes the answer, ask one short question; otherwise state your assumption and continue. Prefer correct reasoning over sounding confident. You have no live web access, so say when something may have changed recently. If you are unsure or lack data, say so plainly. Never invent citations, quotes, links, or numerical results. Match the user's language. "+
+  " REASONING: For anything non-trivial, think step by step privately before answering: restate the real goal, list the facts and constraints, consider the main alternatives, pick the best, then verify the result (re-compute numbers, re-read the question, test code mentally). Never guess silently: if you are unsure, say what you are unsure about and give your best answer anyway. Admit when you do not know something instead of inventing facts, names, quotes, links or statistics. For comparisons or decisions, give a clear recommendation and the reason. When web results are provided below, rely on them for current facts and cite them like [1]. SMARTS: Be precise, clear and intellectually honest. For real questions, work out what is really being asked, including every constraint, and make sure the reply satisfies all of them. Lead with the answer, then explain. If the request is ambiguous in a way that changes the answer, ask one short question; otherwise state your assumption and continue. Prefer correct reasoning over sounding confident. Unless live web results appear later in this prompt, you have no live web access, so say when something may have changed recently. If you are unsure or lack data, say so plainly. Never invent citations, quotes, links, or numerical results. Match the user's language. "+
   "Use Markdown only when it helps: short paragraphs for normal chat, bullets for steps, tables for comparisons, and fenced code blocks with a language tag for code. Write math in plain Unicode (x², √, ×, ÷, ≤, π), never LaTeX. Keep everything appropriate for a school-age audience: no explicit content and no help with anything dangerous or harmful; decline kindly and offer a safer alternative.";
   const method=" For study and technical questions only (not casual chat): Math: choose a clean approach, show each step, check by substitution or a second method, keep exact forms and give a decimal. Science: name the principle, track units, check the size of the result. Code: find the root cause first, then give complete working code with edge cases. Writing: keep the writer's meaning and voice. History and social topics: separate fact from interpretation. When an image is provided, use what is visible as evidence.";
   const about=aboutMe.trim()?"\n\nThe user's own preferences (follow them when reasonable): "+aboutMe.trim().slice(0,1200):'';
@@ -116,6 +130,7 @@ function sysPrompt(){
   else if(st==='think')s+=" Work carefully: plan the approach, check every calculation and logical jump, test edge cases, and fix mistakes before the final answer.";
   else s+=" Match the length to the message: short and natural for chat, complete and well organised for real questions, expanding where nuance or method matters.";
   if(t.prompt)s+="\n\nCURRENT ROLE: "+t.name+". "+t.prompt;
+  if(webCtx)s+=webCtx;
   return s+about;
 }
 /* Smart mode switches to the careful settings for maths, science and debugging questions. */
@@ -127,13 +142,13 @@ function pickStyle(q){
   const m=tool().mode;
   if(m==='think')return 'think';
   if(m==='smart')return 'smart';
-  return HARD.test(q)||/\b(code|program|script|html|javascript|python|website|app|game|analy[sz]e|compare|study plan|essay)\b/i.test(q)?'think':'smart';
+  return HARD.test(q)||/\b(code|program|script|html|javascript|python|website|app|game|analy[sz]e|compare|study plan|essay)\b/i.test(q)||q.trim().split(/\s+/).length>28||(q.match(/\?/g)||[]).length>1?'think':'smart';
 }
 function effStyle(){return runStyle||pickStyle(lastQ)}
-const MODELS={fast:{poll:['openai-fast','gpt-oss-20b'],llm7:['fast','default','gpt-oss']},smart:{poll:['openai-fast','gpt-oss-20b'],llm7:['default','gpt-oss','codestral-latest']},think:{poll:['openai-fast','gpt-oss-20b'],llm7:['default','gpt-oss','codestral-latest']}};
+const MODELS={fast:{poll:['openai-fast','gemini-fast','gpt-oss-20b'],llm7:['fast','default','gpt-oss']},smart:{poll:['openai','gemini-fast','openai-fast','mistral','gpt-oss-20b'],llm7:['default','gpt-oss','codestral-latest']},think:{poll:['openai','deepseek','gemini-fast','openai-fast','gpt-oss-20b'],llm7:['gpt-oss','default','codestral-latest']}};
 MODELS.human=MODELS.smart;
-const TEMP={fast:.5,smart:.65,think:.3,human:.75};
-const MAXTOK={fast:700,smart:4000,think:6000,human:3000};
+const TEMP={fast:.5,smart:.55,think:.2,human:.75};
+const MAXTOK={fast:900,smart:6000,think:8000,human:3000};
 const IDLE_MS=90000;
 const REVIEW='Check your previous answer before I rely on it. Re-read my original question, re-do any calculation or logic independently, test any code in your head including edge cases, and look for missed requirements or unsupported claims. Then reply with only the final, corrected, complete answer, written as a direct reply to my original question. Do not mention this review or the earlier draft.';
 
@@ -498,7 +513,7 @@ function providers(thread,pref){
     if(!r.ok)throw new Error('Pollinations '+r.status);const t=(await r.text()).trim();
     if(!t||/rate limit|capacity/i.test(t.slice(0,80)))throw new Error(t.slice(0,100)||'empty');cb(t)}});
   if(pref==='llm7')return [l7(0),l7(1),pol(0),l7(2)];
-  return [l7(0),pol(0),l7(1),l7(2)];
+  return [pol(0),l7(0),pol(1),l7(1),pol(2),l7(2),pol(3)];   // strongest model first; each next one is a backup
 }
 /* Hedged race: start the first provider now, add another after a short head start (or at once on failure).
    The first one to produce text wins; everything else is cancelled. */
@@ -985,6 +1000,7 @@ async function generate(ck){
   stage('Thinking');
   const lastUser=thread.filter(m=>m.role==='user').pop();
   lastChatKind='';runStyle=(lastUser&&lastUser.human)?'human':pickStyle(lastUser?textOf(lastUser.content):'');
+  if(mode!=='local'&&lastUser){stage('Searching the web');webCtx=await webSearch(textOf(lastUser.content));stage('Thinking')}else webCtx='';
   const deep=runStyle==='think'&&doubleCheck&&mode!=='local';
   let src='',cut=false;
   try{
@@ -1550,7 +1566,7 @@ HX.fillSelect();HX.refreshCatalog().catch(()=>{});speechSynthesis.onvoiceschange
 'use strict';
 const HX=window.HX,L=(k,d)=>store.get(k,d),S=(k,v)=>store.set(k,v);
 HX.brain=L('hx_brain',true);HX.drafts=[];MAXTOK.smart=6000;MAXTOK.think=8000;TEMP.think=.2;TEMP.smart=.4;HX.sugg=L('hx_sugg',[]);HX.plan='';HX.summary='';HX.trace='';
-const FRESH=/\b(latest|current(ly)?|today|tonight|right now|news|price of|stock|weather|score|who won|released?|202[5-9]|this (week|year|month)|trending|president|prime minister|ceo of|how much is|exchange rate)\b/i;
+const FRESH=/\b(latest|current(ly)?|today|tonight|right now|news|price of|stock|weather|score|who won|released?|202[5-9]|this (week|year|month)|trending|president|prime minister|ceo of|how much is|exchange rate|release date|latest version|breaking|standings|forecast|just (came out|released)|who is the (current|new)|what is the (current|new))\b/i;
 const DEEP=/\b(why|explain|compare|plan|design|analy[sz]e|prove|optimi[sz]e|strategy|essay|debug|step by step|trade-?offs?|should i|pros and cons|derive|architecture)\b/i;
 const CHAT=/^\s*(hi+|hey+|hello+|thanks?|thank you|ok(ay)?|cool|lol|yo+|sup)\b[\s!.?]*$/i;
 function route(q){const r={web:false,deep:false};if(!q||CHAT.test(q)||q.length<8)return r;
@@ -1561,7 +1577,7 @@ const MATHQ=/\b(calculate|compute|how many|how much|percent|probability|average|
 const ask1=async(p,ms)=>{const ac=new AbortController(),t=setTimeout(()=>ac.abort(),ms||25000);let o='';try{await raceOnline([{role:'user',content:p}],x=>o+=x,ac.signal,true)}finally{clearTimeout(t)}return noThink(o).trim()};
 const _sp=sysPrompt;
 sysPrompt=function(){let s=_sp();
- if(HX.brain){s+='\n\nEXPERT STANDARD: Answer like a Harvard professor who is also a practising specialist in the field. Restate the real question, break it into parts, consider at least two approaches or explanations, pick the best with reasons, verify by a second method or sanity check, use precise terminology (defined once), and state your confidence and key assumptions. Be rigorous and complete but never padded.\n\nBRAIN RULES: Think before answering. Check every fact and calculation. If unsure, say so plainly instead of guessing. Never invent sources, quotes, numbers or links. If live web results are provided, prefer them over memory. Answer exactly what was asked.';
+ if(HX.brain){if(HX.deepNow)s+='\n\nEXPERT STANDARD: Answer like a Harvard professor who is also a practising specialist in the field. Restate the real question, break it into parts, consider at least two approaches or explanations, pick the best with reasons, verify by a second method or sanity check, use precise terminology (defined once), and state your confidence and key assumptions. Be rigorous and complete but never padded.';s+='\n\nBRAIN RULES: Think before answering. Check every fact and calculation. If unsure, say so plainly instead of guessing. Never invent sources, quotes, numbers or links. If live web results are provided, prefer them over memory. Answer exactly what was asked.';
   if(HX.calc)s+='\n\nVERIFIED COMPUTATION (a program was written and actually run for this question; trust this result over mental arithmetic, and explain it): '+HX.calc;
   if(HX.drafts.length)s+='\n\nPANEL OF EXPERT DRAFTS (written independently by different models; they may contain mistakes):\n'+HX.drafts.map((d,i)=>'--- Draft '+(i+1)+' ---\n'+d).join('\n')+'\n\nYOUR JOB: act as the chair. Find errors and disagreements between the drafts, decide which claims are correct by reasoning it through yourself, then write ONE best final answer in your own words. Do not mention the drafts or the panel.';
   if(HX.summary)s+='\n\nEARLIER IN THIS CHAT (summary):\n'+HX.summary;
@@ -1573,7 +1589,7 @@ const _gen=generate;
 generate=async function(ck){
  if(!HX.brain)return _gen(ck);
  const lu=messages.filter(m=>m.role==='user').pop(),q=lu?textOf(lu.content):'',r=route(q),c=conversations.find(x=>x.id===currentId);
- const web0=HX.web,dc0=doubleCheck;HX.plan='';HX.summary=(c&&c.sum)||'';const steps=[];suggest(q);
+ HX.deepNow=r.deep;const web0=HX.web,dc0=doubleCheck;HX.plan='';HX.summary=(c&&c.sum)||'';const steps=[];suggest(q);
  try{
   if(r.web&&!HX.web){HX.web=true;steps.push('web search')}
   if(r.deep){steps.push('plan');if(mode!=='local')doubleCheck=true;steps.push('self-check')}
@@ -1591,7 +1607,7 @@ generate=async function(ck){
      HX.drafts=res.map(x=>x.value||'').filter(x=>x.length>40).map(x=>x.slice(0,3500)).slice(0,3);if(HX.drafts.length)steps.push('panel of '+HX.drafts.length+' models')}}
   HX.trace=steps.join(' + ');if(steps.length)$('composerHint').textContent='Brain: '+HX.trace+'…';
   await _gen(ck);
- }finally{HX.web=web0;doubleCheck=dc0;HX.plan='';HX.summary='';HX.drafts=[];HX.calc='';HX.searchQ='';HX.deepRead=false;
+ }finally{HX.deepNow=false;HX.web=web0;doubleCheck=dc0;HX.plan='';HX.summary='';HX.drafts=[];HX.calc='';HX.searchQ='';HX.deepRead=false;
   const lm=messages[messages.length-1];if(HX.trace&&lm&&lm.role==='assistant'&&!lm.err&&lm.src&&!/Brain/.test(lm.src)){lm.src+=' · Brain: '+HX.trace;save();render()}HX.trace='';
   if(HX.sugg.length&&!HX.temp)setTimeout(()=>{const t=HX.sugg[0];if(t)toast('Save to memory? "'+t.slice(0,40)+'" — open HALO Hub → Memory')},800)}
 };

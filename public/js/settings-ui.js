@@ -1,5 +1,8 @@
 // HALO Settings app: full-screen, category sidebar + cards. Same stored settings as before; only the UI is new.
 // app.js passes in everything it owns (state, helpers) so this file has no hidden dependencies.
+const ENGINE_LABEL = { proxykit: "ProxyKit", scramjet: "Scramjet", ultraviolet: "Ultraviolet" };
+const engineLabel = (e) => ENGINE_LABEL[e] || ENGINE_LABEL.proxykit;
+
 const h = (tag, props = {}, ...kids) => {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(props)) {
@@ -119,7 +122,7 @@ export function openSettings(c, start = "general") {
       return [card("Home page",
         row("Santa hat on the logo", "Seasonal decoration. Shows automatically in December.", toggle(S.hat ?? (document.documentElement.dataset.season === "xmas"), (v) => pref("hat", v))),
         row("User count", "Show how many people are using HALO, top right.", toggle(S.userpill !== false, (v) => pref("userpill", v))),
-        row("Favorites row", "Show your saved sites under the search bar when you hover there.", toggle(S.favs !== false, (v) => pref("favs", v))))];
+        row("Favorites row", "Show your saved sites as tiles under the search bar.", toggle(S.favs !== false, (v) => pref("favs", v))))];
     },
     shortcuts: () => [card("Keyboard shortcuts", ...[
       ["New tab", "Ctrl / ⌘ + T"], ["Close tab", "Ctrl / ⌘ + W"], ["Focus the address bar", "Ctrl / ⌘ + L"],
@@ -127,6 +130,17 @@ export function openSettings(c, start = "general") {
     network: () => {
       const s = c.state.settings, eng = c.proxyEngine();
       let pick = eng;
+      const pkState = h("span", { class: "set-val" }, "Checking…");
+      const pkRow = h("div", { class: "set-row-ctl" }, pkState, btn("Check again", async () => {
+        pkState.textContent = "Checking…";
+        await refreshPk(true);
+      }));
+      const refreshPk = async (fresh) => {
+        const st = c.checkProxyKit ? await c.checkProxyKit(fresh) : null;
+        if (!st) { pkState.textContent = "Unknown"; return; }
+        pkState.textContent = st.configured ? "Key configured" : st.offline ? "Status unreachable" : "Key missing";
+      };
+      refreshPk(false);
       const cur = s.wisp || "";
       const curKey = (cur === "" || cur === "auto" || c.state.wispList.includes(cur)) ? cur : "custom";
       const custom = h("input", { class: "set-input", type: "url", placeholder: "wss://your-wisp-server.example/wisp/", value: curKey === "custom" ? cur : "", hidden: curKey !== "custom", autocomplete: "off", spellcheck: "false" });
@@ -147,19 +161,34 @@ export function openSettings(c, start = "general") {
         if (/^ws:\/\//i.test(v) && location.protocol === "https:" && !/^ws:\/\/(localhost|127\.0\.0\.1)/i.test(v)) { c.toast("This page is HTTPS, so the server must be wss://."); return; }
         s.wisp = v; save(); location.reload();
       }, "primary");
-      return [
+      const cards = [
         card("Proxy engine",
-          row("Engine", "Rewrites pages so they load through the proxy. If a site breaks, try the other one. Open tabs close when you switch.",
-            segmented([["scramjet", "Scramjet"], ["ultraviolet", "Ultraviolet"]], eng, (v) => { pick = v; })),
+          row("Engine", "ProxyKit loads pages through the ProxyKit API from this site's Worker — one engine for every device, nothing to pre-warm. Scramjet and Ultraviolet are the older in-browser engines; try one if a site breaks. Open tabs close when you switch.",
+            segmented([["proxykit", "ProxyKit"], ["scramjet", "Scramjet"], ["ultraviolet", "Ultraviolet"]], eng, (v) => { pick = v; })),
           row("Apply", "Reloads HALO with the chosen engine.", btn("Save and reload", () => {
-            if (pick === eng) { c.toast("Already using " + (eng === "ultraviolet" ? "Ultraviolet" : "Scramjet") + "."); return; }
+            if (pick === eng) { c.toast("Already using " + engineLabel(eng) + "."); return; }
             s.proxy = pick; save(); location.reload(); }, "primary"))),
-        card("Connection (Wisp server)",
-          row("Server", "Third-party servers see which hosts you connect to (HTTPS content stays encrypted) and can be slow or vanish.", sel),
-          h("div", { class: "set-stack" }, custom, out), h("div", { class: "set-actions" }, testBtn, saveNet)),
-        card("Troubleshooting", row("Reset proxy engine", "Removes the service worker and starts fresh. Fixes most stuck pages.",
-          btn("Reset", async () => { for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister(); location.reload(); }, "danger"))),
+        card("ProxyKit API",
+          h("div", { class: "set-row" },
+            h("div", { class: "set-row-text" }, h("b", {}, "API key"), h("small", {}, "The key is stored only in this site's Cloudflare Worker, as the secret PROXYKIT_KEY. It is never sent to your browser or shown on this page.")),
+            pkRow),
+          row("Where to add it", "Cloudflare dashboard → Workers & Pages → this Worker → Settings → Variables and Secrets → add a secret named PROXYKIT_KEY. Locally, put PROXYKIT_KEY=your_key in a .dev.vars file in the project root (or run: npx wrangler secret put PROXYKIT_KEY).",
+            h("span", { class: "set-val" }, "Worker secret")),
+          row("Limits", "ProxyKit handles HTTP(S) pages and requests. WebSocket-only features (some live chats and real-time games) and sites that refuse proxies may not work.",
+            h("span", { class: "set-val" }, "HTTP(S) only"))),
       ];
+      if (eng !== "proxykit") {
+        cards.push(card("Connection (Wisp server)",
+          row("Server", "Third-party servers see which hosts you connect to (HTTPS content stays encrypted) and can be slow or vanish.", sel),
+          h("div", { class: "set-stack" }, custom, out), h("div", { class: "set-actions" }, testBtn, saveNet)));
+      } else {
+        // ProxyKit does not use a Wisp server. Pick Scramjet or Ultraviolet above and save to get the Wisp controls back.
+        cards.push(card("Connection (Wisp server)",
+          h("p", { class: "set-note" }, "ProxyKit does not need a Wisp server. If you switch to Scramjet or Ultraviolet, the server picker appears here after the reload.")));
+      }
+      cards.push(card("Troubleshooting", row("Reset proxy engine", "Removes the older engine's service worker and caches and starts fresh. Fixes most stuck pages.",
+        btn("Reset", async () => { try { for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister(); } catch {} location.reload(); }, "danger"))));
+      return cards;
     },
     privacy: () => [
       card("Your data", h("p", { class: "set-note" }, "HALO stores history, bookmarks and settings only in this browser. Nothing is sent to an account."),
@@ -182,9 +211,9 @@ export function openSettings(c, start = "general") {
     ],
     about: () => [
       card("HALO Browser",
-        row("Proxy engine", "", h("span", { class: "set-val" }, c.proxyEngine() === "ultraviolet" ? "Ultraviolet" : "Scramjet")),
+        row("Proxy engine", "", h("span", { class: "set-val" }, engineLabel(c.proxyEngine()))),
         row("Status", "", h("span", { class: "set-val" }, c.state.engine.phase === "ready" ? "Running" : c.state.engine.phase === "error" ? "Offline" : "Starting…")),
-        row("Connected through", "", h("span", { class: "set-val" }, c.state.wispUsed ? c.hostOf(c.state.wispUsed) : "this site")),
+        row("Connected through", "", h("span", { class: "set-val" }, c.proxyEngine() === "proxykit" ? "ProxyKit API (this site's Worker)" : c.state.wispUsed ? c.hostOf(c.state.wispUsed) : "this site")),
         row("Pages opened", "", h("span", { class: "set-val" }, String(c.state.history.length)))),
     ],
   };

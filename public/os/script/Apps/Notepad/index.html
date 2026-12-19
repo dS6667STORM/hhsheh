@@ -1,0 +1,10 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>Notepad</title><style>*{box-sizing:border-box}body{margin:0;height:100vh;background:#0d0f14;color:#eef;font:15px system-ui,sans-serif;display:flex;flex-direction:column}button{font:inherit;color:inherit;cursor:pointer;border:0;border-radius:8px;background:#232838;padding:8px 12px}button:hover{background:#2f3650}#bar{display:flex;gap:8px;padding:8px;border-bottom:1px solid #ffffff1a}#bar select{flex:1;background:#232838;color:#fff;border:0;border-radius:8px;padding:8px}textarea{flex:1;resize:none;border:0;outline:0;padding:16px;background:#0d0f14;color:#eef;font:15px/1.5 ui-monospace,Consolas,monospace}#st{padding:4px 12px;font-size:12px;opacity:.6}</style><div id=bar><select id=sel></select><button id=nw>New</button><button id=dl>Download</button><button id=rm>Delete</button></div><textarea id=t placeholder="Start typing… (auto-saved on this device)"></textarea><div id=st></div>
+<script>
+const K='halo_notes';let notes=JSON.parse(localStorage.getItem(K)||'null')||[{n:'Note 1',t:''}],cur=+localStorage.getItem(K+'_cur')||0;
+const $=i=>document.getElementById(i),save=()=>{localStorage.setItem(K,JSON.stringify(notes));localStorage.setItem(K+'_cur',cur);$('st').textContent=notes[cur].t.length+' characters · saved'};
+function draw(){cur=Math.min(cur,notes.length-1);$('sel').innerHTML=notes.map((x,i)=>'<option value='+i+'>'+x.n.replace(/</g,'&lt;')+'</option>').join('');$('sel').value=cur;$('t').value=notes[cur].t;save()}
+$('sel').onchange=e=>{cur=+e.target.value;draw()};$('t').oninput=e=>{notes[cur].t=e.target.value;notes[cur].n=(e.target.value.split('\n')[0].trim().slice(0,24))||'Untitled';$('sel').options[cur].text=notes[cur].n;save()};
+$('nw').onclick=()=>{notes.push({n:'Untitled',t:''});cur=notes.length-1;draw()};
+$('rm').onclick=()=>{if(confirm('Delete this note?')){notes.splice(cur,1);if(!notes.length)notes=[{n:'Note 1',t:''}];draw()}};
+$('dl').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([notes[cur].t]));a.download=notes[cur].n+'.txt';a.click()};draw();
+</script>

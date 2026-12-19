@@ -1,0 +1,51 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Task Manager</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;padding:20px;background:#0c0c0e;color:#f2f2f4;font:14px/1.5 system-ui,sans-serif}
+h2{font-size:15px;margin:24px 0 8px}.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+.c{background:#17171a;border-radius:12px;padding:14px}.c b{display:block;font-size:26px;font-weight:600;font-variant-numeric:tabular-nums}
+canvas{width:100%;height:56px}small,dt{color:#98989f}
+.r{display:flex;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid #222226}.r span{flex:1;min-width:0}.r small{display:block}
+button{font:inherit;color:#fff;background:#2a2a2f;border:0;border-radius:8px;min-height:40px;padding:0 14px;cursor:pointer}button:hover{background:#b3363a}
+dl{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;margin:0}dd{margin:0;overflow-wrap:anywhere}
+</style>
+<div class="g"><div class="c">Frame rate<b id="fps">…</b><canvas id="cf" width="300" height="56"></canvas></div>
+<div class="c">JavaScript memory<b id="mem">…</b><canvas id="cm" width="300" height="56"></canvas></div></div>
+<h2>Running apps</h2><div id="apps"></div>
+<h2>System</h2><dl id="sys"></dl>
+<script>
+const P=window.parent,$=i=>document.getElementById(i),hf=[],hm=[],rows=new Map();
+let frames=0,last=performance.now();
+(function f(){frames++;requestAnimationFrame(f)})();
+function graph(id,d){const x=$(id).getContext('2d'),top=Math.max(...d,1)*1.15;x.clearRect(0,0,300,56);x.beginPath();d.forEach((v,i)=>x.lineTo(i*5,54-v/top*50));x.strokeStyle='#e8e8ec';x.lineWidth=2;x.stroke()}
+function push(a,v){a.push(v);if(a.length>61)a.shift()}
+function apps(){
+  const open=new Set();
+  P.document.querySelectorAll('.window').forEach(w=>{
+    const id=w.id.slice(4);open.add(id);
+    let r=rows.get(id);
+    if(!r){r=document.createElement('div');r.className='r';r.innerHTML='<span><i></i><small></small></span><button>Close</button>';
+      r.querySelector('i').textContent=(P.APPS[id]||{}).title||id;
+      r.querySelector('button').onclick=()=>{P.closeWindow(id);apps()};rows.set(id,r);$('apps').append(r)}
+    let n;try{n=w.querySelector('iframe').contentDocument.getElementsByTagName('*').length}catch{}
+    r.querySelector('small').textContent=(w.classList.contains('minimized')?'Minimized':'Open')+', '+(n?n+' page elements':'details blocked by the browser');
+  });
+  rows.forEach((r,id)=>{if(!open.has(id)){r.remove();rows.delete(id)}});
+}
+async function system(){
+  const c=navigator.connection,no='Not reported by this browser';
+  let s;try{s=await navigator.storage.estimate()}catch{}
+  const info={Network:(navigator.onLine?'Online':'Offline')+(c&&c.effectiveType?', '+c.effectiveType+', about '+c.downlink+' Mbps':''),
+    'Processor threads':navigator.hardwareConcurrency||no,'Device memory':navigator.deviceMemory?'About '+navigator.deviceMemory+' GB':no,
+    'Site storage':s?(s.usage/1048576).toFixed(1)+' MB used':no,Screen:screen.width+' × '+screen.height,Browser:navigator.userAgent};
+  $('sys').replaceChildren(...Object.entries(info).flatMap(([k,v])=>['dt','dd'].map((t,i)=>{const e=document.createElement(t);e.textContent=i?v:k;return e})));
+}
+function tick(){
+  const now=performance.now(),fps=Math.round(frames*1000/(now-last));frames=0;last=now;
+  push(hf,fps);$('fps').textContent=fps+' FPS';graph('cf',hf);
+  const m=performance.memory;
+  if(m){const v=m.usedJSHeapSize/1048576;push(hm,v);$('mem').textContent=Math.round(v)+' MB';graph('cm',hm)}
+  else{$('mem').textContent='Unavailable';$('cm').hidden=true}
+  apps();system();
+}
+apps();system();setInterval(tick,1000);
+</script>

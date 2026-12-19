@@ -9,7 +9,13 @@
     "directory": "./public",
     "binding": "ASSETS",
     "html_handling": "auto-trailing-slash",
-    "not_found_handling": "single-page-application"
+    "not_found_handling": "single-page-application",
+    // "single-page-application" serves index.html for ANY navigation request that does not match a static
+    // file, and it does that BEFORE the Worker runs. A proxied page load (/api/proxykit/p/https/...) is an
+    // iframe navigation, so it never reached the Worker and showed HALO's own home page inside the tab.
+    // Running the Worker first lets it handle /api/proxykit/*, /wisp, escaped proxy URLs, etc.; every other
+    // file still comes from the assets binding exactly as before.
+    "run_worker_first": true
   },
   "observability": { "enabled": true },
 
@@ -57,6 +63,9 @@
   }
 
   // Secrets (set with `wrangler secret put <NAME>` or in the dashboard, never commit):
+  //   PROXYKIT_KEY       = ProxyKit API key from studykit.win (REQUIRED for the default browser engine;
+  //                        the Worker reads it as env.PROXYKIT_KEY and never sends it to the browser).
+  //                        Local dev: put PROXYKIT_KEY=your_key in .dev.vars in this folder.
   //   WISP_ORIGIN        = wss://wisp-origin.example.com/   (your Wisp server, see Deploy/)
   //   WISP_SHARED_SECRET = long random string (same value on the Wisp server)
   // Optional: IMAGE_CACHE_DISABLED = "1" turns off the Worker-side image cache in /fetch-proxy.

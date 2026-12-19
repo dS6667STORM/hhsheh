@@ -1,0 +1,15 @@
+:root{color-scheme:dark;--g:#d9b45b;--l:#f6e2a4;--k:#050505;--s:#121110;--t:#eee8da}
+*{box-sizing:border-box}body{margin:0;background:var(--k);color:var(--t);font:300 16px/1.5 Outfit,system-ui,sans-serif}
+h1,h2,.brand,#stage{font-family:"Bodoni Moda",Georgia,serif;font-weight:500}h1{font-size:clamp(2.2rem,7vw,4.6rem);line-height:1.05;margin:.6em 0 .2em;color:var(--l)}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:14px 5vw;border-bottom:1px solid #d9b45b44;position:sticky;top:0;background:#050505e8;backdrop-filter:blur(10px);z-index:2}
+.brand{color:var(--g);font-size:1.5rem;text-decoration:none}main{padding:0 5vw 60px;max-width:1200px;margin:auto}
+button,input,select{font:500 15px Outfit,sans-serif;color:var(--t);background:var(--s);border:1px solid #d9b45b55;border-radius:6px;padding:10px 16px}button{cursor:pointer}button:hover,button.on{border-color:var(--l);color:var(--l)}:focus-visible{outline:2px solid var(--l);outline-offset:2px}
+.gold,.gold:hover{background:linear-gradient(110deg,#a67c24,#f6e2a4,#b88d2e);color:#171003;border:0}button:disabled{opacity:.5}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px;margin-top:28px}
+#grid button{aspect-ratio:4/5;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:12px;border-radius:10px;background:#12100c;font-size:1.05rem;transition:transform .15s,box-shadow .15s}
+#grid button:hover{transform:translateY(-4px);box-shadow:0 10px 30px #d9b45b33}#grid b{font:500 2.8rem "Bodoni Moda",serif;color:var(--g)}
+dialog{width:min(440px,94vw);background:var(--s);color:var(--t);border:1px solid var(--g);border-radius:14px;padding:22px;text-align:center}dialog::backdrop{background:#000c}dialog input[name]{width:100%;margin:5px 0}dialog button{margin:4px}
+#stage{min-height:110px;display:grid;place-items:center;font-size:2.2rem;color:var(--l);border:1px solid #d9b45b33;border-radius:10px;margin-bottom:12px;background:#080706}
+#stage.spin{animation:pulse .25s infinite alternate}@keyframes pulse{to{opacity:.3}}#stage.win{box-shadow:0 0 40px #d9b45b66 inset}#stage svg{width:100%;max-height:220px}#picks{margin-bottom:12px}#stake{width:130px}.err{color:#ff9b8a;min-height:1.5em}
+.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;margin-top:14px}td,th{padding:10px;text-align:right;border-bottom:1px solid #ffffff14}td:nth-child(2),th:nth-child(2){text-align:left}tr.top{color:var(--l);background:#d9b45b1c;font-weight:500}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

@@ -1,7 +1,8 @@
 // HALO Chat client. Talks to the shared room over a WebSocket (/api/chat); if that is not reachable it runs the very same
 // room logic (chat-core.js) locally in this page, so the UI always works. ?demo=1 loads the design preview content.
-import { ChatCore, MemoryStore, mediaUrl, CHANNELS, VOICE, COLORS, AVATARS, QUICK_REACTIONS, SYNC, MAX_TEXT, MAX_BIO, MAX_PRIV, MAX_PRIV_MEMBERS, chanOf, mentions, publicId, isOnlyEmoji } from "/js/chat-core.js";
+import { ChatCore, MemoryStore, mediaUrl, CHANNELS, VOICE, COLORS, AVATARS, QUICK_REACTIONS, SYNC, MAX_TEXT, MAX_BIO, BANNERS, MAX_PRIV, MAX_PRIV_MEMBERS, chanOf, mentions, publicId, isOnlyEmoji } from "/js/chat-core.js";
 import { sceneURL } from "/js/chat-art.js";
+import { bgOf, isImgRef, imgUrl, openCropper, blobToDataURL, SIZES, MAX_PICK, GIF_DIRECT_MAX } from "/js/chat-img.js";
 
 const $ = (id) => document.getElementById(id);
 const qs = new URLSearchParams(location.search);
@@ -23,6 +24,7 @@ const S = {
   mode: "connecting", closed: LS.get("closed", {}), mic: false, deaf: false, loading: false, nameRe: null,
   convs: {}, upMax: 0, att: null, card: null,
 };
+let pendingProfile = null;   // profile edits to send once a re-sign-in (owner key change) has finished
 // A saved private channel or DM is only known once the server has answered, so keep its id until then.
 if (!chanOf(S.ch) && !/^(dm|pc)_/.test(S.ch)) S.ch = "general";
 
@@ -70,14 +72,31 @@ function blip() {
 /* ---------- avatars ---------- */
 function avatarEl(u, size = "md", dot) {
   const d = el("span", "av " + size);
-  if (u.avatar) { d.style.backgroundImage = `url(/img/chat/${u.avatar}.png)`; if (u.avatar === "halo") d.classList.add("halo"); }
-  else {
+  const letter = () => {   // the coloured initial: used when there is no picture, or the picture can't be loaded
     const c = u.color || COLORS[0];
     d.style.background = `linear-gradient(145deg,${hexMix(c, .3)},${c} 55%,${hexMix(c, -.4)})`;
-    d.textContent = (u.name || "?").trim().charAt(0).toUpperCase();
-  }
+    d.classList.remove("halo");
+    if (!d.querySelector(".ltr")) d.prepend(el("b", "ltr", (u.name || "?").trim().charAt(0).toUpperCase()));
+  };
+  const custom = bgOf(u.avatar, "avatar");
+  if (custom) {
+    d.style.backgroundImage = custom;
+    if (isImgRef(u.avatar)) { const probe = new Image(); probe.onerror = letter; probe.src = imgUrl(u.avatar, "avatar"); }
+  } else if (u.avatar) { d.style.backgroundImage = `url(/img/chat/${u.avatar}.png)`; if (u.avatar === "halo") d.classList.add("halo"); }
+  else letter();
   if (dot) d.appendChild(el("i", "st" + (dot === "off" ? " off" : "")));
   return d;
+}
+// Messages keep the name, colour and picture the author had when they wrote them. Show what they look like now (like Discord does).
+function authorOf(m) {
+  if (m.badge === "bot") return m;
+  const live = S.you && m.pid === S.you.pid ? S.you : S.members.find((x) => x.pid === m.pid);
+  return live ? { ...m, name: live.name, color: live.color, avatar: live.avatar, badge: live.badge } : m;
+}
+const looksSig = (list) => list.map((m) => [m.pid, m.name, m.color, m.avatar, m.badge].join("|")).join(";");
+function refreshAuthors() {
+  const box = $("msgs"), keep = atBottom(), t = box.scrollTop;
+  renderAll(); if (keep) toBottom(); else box.scrollTop = t;
 }
 function badgeEl(b) {
   if (b === "crown") { const s = ico("crown", "bdg"); s.setAttribute("aria-label", "Owner"); return s; }
@@ -124,12 +143,24 @@ function inline(s, parent, depth = 0) {
   }
   if (last < s.length) plain(s.slice(last), parent);
 }
+// Lines that start with "> " become a quote block, like Discord.
+function quoted(p, box) {
+  let buf = [], q = false;
+  const flush = () => {
+    if (!buf.length) return;
+    if (q) { const bq = el("blockquote"); inline(buf.map((l) => l.replace(/^>\s?/, "")).join("\n"), bq); box.append(bq); }
+    else inline(buf.join("\n"), box);
+    buf = [];
+  };
+  for (const ln of p.split("\n")) { const isQ = /^>(\s|$)/.test(ln); if (isQ !== q) { flush(); q = isQ; } buf.push(ln); }
+  flush();
+}
 function renderText(text, sticker) {
   const box = el("div", "txt");
   const img = mediaUrl(text);
   if (img) { const i = el("img", "gif"); i.src = gifSrc(img); i.alt = "Shared image"; i.loading = "lazy"; i.referrerPolicy = "no-referrer"; i.onerror = () => { if (!i.dataset.direct) { i.dataset.direct = 1; i.src = img; } else i.replaceWith(el("a", null, img)); }; box.append(i); return box; }
   if (sticker || isOnlyEmoji(text) && [...text].length <= 3) { box.append(el("span", "big", text)); return box; }
-  text.split(/```([\s\S]*?)```/g).forEach((p, i) => { if (i % 2) box.append(Object.assign(el("pre"), { textContent: p.replace(/^\n/, "") })); else inline(p, box); });
+  text.split(/```([\s\S]*?)```/g).forEach((p, i) => { if (i % 2) box.append(Object.assign(el("pre"), { textContent: p.replace(/^\n/, "") })); else quoted(p, box); });
   return box;
 }
 
@@ -167,15 +198,16 @@ function renderMsg(m, prev) {
   const a = el("article", "msg" + (cont ? " cont" : "") + (m.pin ? " pinned" : "") + (hit ? " mention" : ""));
   a.dataset.id = m.id;
   a.append(el("span", "ts-hover", new Date(m.ts).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }).replace(/\s?[AP]M/i, "")));
-  const av = avatarEl(m, "lg"); av.classList.add("clickable"); av.onclick = () => profileCard(m.pid, av, m);
+  const au = authorOf(m);
+  const av = avatarEl(au, "lg"); av.classList.add("clickable"); av.onclick = () => profileCard(m.pid, av, m);
   a.append(av);
   const body = el("div", "body");
   if (m.reply) {
     const r = el("div", "reply"); r.append(el("b", null, m.reply.name), el("span", null, m.reply.text || "…")); r.onclick = () => jumpTo(m.reply.id); body.append(r);
   }
   const head = el("div", "head");
-  const nm = el("span", "nm-u", m.name); nm.style.color = m.color || COLORS[0]; nm.onclick = () => profileCard(m.pid, nm, m);
-  head.append(nm); const b = badgeEl(m.badge); if (b) head.append(b);
+  const nm = el("span", "nm-u", au.name); nm.style.color = au.color || COLORS[0]; nm.onclick = () => profileCard(m.pid, nm, m);
+  head.append(nm); const b = badgeEl(au.badge); if (b) head.append(b);
   head.append(Object.assign(el("time", null, when(m.ts)), { dateTime: new Date(m.ts).toISOString() }));
   body.append(head);
   if (m.text) {
@@ -333,12 +365,13 @@ function renderChans() {
     }
   }
   box.append(head("Voice channels", "voice"));
-  if (!S.closed.voice) VOICE.forEach((v, i) => {
-    const b = el("button", "vc"); b.type = "button"; b.append(ico(v === "Music" ? "note" : "speaker"), el("span", "nm", v));
-    if (DEMO) { const demo = [25, 18, 12][i]; if (demo) b.append(el("span", "ct", String(demo))); else { const l = el("span", "live"); l.append(ico("plus"), "LIVE"); b.append(l); } }
-    b.setAttribute("aria-disabled", "true"); b.classList.add("soon"); b.title = "Voice rooms are not available yet";
-    b.append(el("span", "soon-tag", "Soon"));
-    b.onclick = () => toast("Voice rooms aren't available yet. Text channels work as usual."); box.append(b);
+  if (!S.closed.voice) VOICE.forEach((v) => {
+    const b = el("button", "vc"); b.type = "button"; if (V.room === v) b.classList.add("active");
+    const ppl = (S.voice?.[v] || []);
+    b.append(ico(v === "Music" ? "note" : "speaker"), el("span", "nm", v));
+    if (ppl.length) b.append(el("span", "ct", String(ppl.length)));
+    b.title = V.room === v ? "Open call" : "Join voice"; b.onclick = () => (V.room === v ? voiceUI() : voiceJoin(v)); box.append(b);
+    if (ppl.length) { const l = el("div", "vc-people"); for (const pid of ppl) { const p = personOf(pid) || { pid, name: "…" }; const r = el("div", "vc-p" + (V.speaking.has(pid) ? " speak" : "")); r.append(avatarEl(p, "sm"), el("span", null, p.name)); l.append(r); } box.append(l); }
   });
 }
 function renderMe() {
@@ -496,7 +529,7 @@ input.addEventListener("keydown", (e) => {
 let ac = { items: [], i: 0 };
 const acOpen = () => !pop.hidden && pop.classList.contains("ac");
 function mentionHelper() {
-  const pos = input.selectionStart, m = /(^|\s)@([\w.-]{0,20})$/.exec(input.value.slice(0, pos));
+  const pos = input.selectionStart, m = /(^|\s)@([\w. -]{0,20})$/.exec(input.value.slice(0, pos));
   if (!m) { if (acOpen()) closePop(); return; }
   const q = m[2].toLowerCase(); ac.items = S.members.filter((x) => x.name.toLowerCase().includes(q) && x.pid !== S.you?.pid).slice(0, 6); ac.i = 0; ac.start = pos - m[2].length - 1;
   if (!ac.items.length) { if (acOpen()) closePop(); return; }
@@ -567,7 +600,7 @@ $("c-plus").onclick = () => {
   showPop($("c-plus"), w, { align: "left" });
 };
 /* ---------- file uploads ---------- */
-const UP_ERR = { "too-big": "That file is too big.", "blocked-type": "Programs and scripts can't be sent here.", slow: "Slow down. Too many uploads.", "bad-secret": "Reload the chat and try again.", "no-user": "Reconnect to the chat and try again.", "uploads-off": "Uploads aren't turned on for this site.", empty: "That file is empty." };
+const UP_ERR = { "too-big": "That file is too big.", "blocked-type": "Programs and scripts can't be sent here.", slow: "Slow down. Too many uploads.", "bad-secret": "Reload the chat and try again.", "no-user": "Reconnect to the chat and try again.", "uploads-off": "Uploads aren't turned on for this site.", empty: "That file is empty.", "not-image": "That isn't a picture the chat can use. Try a PNG, JPEG, WebP or GIF.", "bad-kind": "That upload type isn't supported." };
 function renderAtt() {
   const a = S.att, box = $("attach"); box.hidden = !(a && a.ch === S.ch); if (box.hidden) return;
   box.textContent = "";
@@ -576,11 +609,11 @@ function renderAtt() {
   box.append(lab, x);
 }
 function cancelAtt() { try { S.att?.xhr?.abort(); } catch {} S.att = null; renderAtt(); }
-function xhrUpload(blob, name, att, onPct) {
+function xhrUpload(blob, name, att, onPct, kind) {
   return new Promise((resolve, reject) => {
     const x = new XMLHttpRequest(); att.xhr = x;
     x.open("POST", "/api/chat/upload");
-    x.setRequestHeader("X-Halo-Secret", S.secret); x.setRequestHeader("X-Halo-Name", encodeURIComponent(name)); x.setRequestHeader("Content-Type", "application/octet-stream");
+    x.setRequestHeader("X-Halo-Secret", S.secret); x.setRequestHeader("X-Halo-Name", encodeURIComponent(name)); x.setRequestHeader("Content-Type", "application/octet-stream"); if (kind) x.setRequestHeader("X-Halo-Kind", kind);
     x.upload.onprogress = (e) => { if (e.lengthComputable) onPct(e.loaded / e.total); };
     x.onload = () => { let d = null; try { d = JSON.parse(x.responseText); } catch {} if (x.status === 200 && d?.id) resolve(d); else reject(Object.assign(new Error("upload"), { code: d?.error || (x.status === 413 ? "too-big" : "") })); };
     x.onerror = () => reject(Object.assign(new Error("network"), { code: "network" }));
@@ -676,12 +709,79 @@ addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLow
 
 /* ---------- user panel ---------- */
 $("me-user").onclick = $("btn-gear").onclick = () => profileModal();
-$("btn-mic").onclick = () => toast("Voice rooms aren't available yet, so there is no microphone to control.");
+$("btn-mic").onclick = () => { if (!V.room) return voiceJoin("General"); voiceMute(); };
 $("btn-deaf").onclick = () => { S.deaf = !S.deaf; const b = $("btn-deaf"); b.replaceChildren(ico(S.deaf ? "headphones-off" : "headphones")); b.setAttribute("aria-pressed", String(S.deaf)); b.title = S.deaf ? "Chat sounds are muted. Click to turn them on" : "Mute chat sounds"; S.sound = S.deaf ? false : LS.get("sound", true); applyVolume(); toast(S.deaf ? "Chat sounds muted." : "Chat sounds on."); };
+
+
+/* ---------- voice calls (WebRTC mesh, signalled over the chat socket) ---------- */
+const V = { room: null, stream: null, peers: new Map(), speaking: new Set(), muted: false, deaf: false, ui: null, ctx: null };
+const ICE = { iceServers: [{ urls: "stun:stun.l.google.com:19302" }, { urls: "stun:stun1.l.google.com:19302" }] };
+async function voiceJoin(room) {
+  if (!(T instanceof WsTransport)) return toast("Voice needs the live chat server. Local rooms can't call.");
+  if (V.room) voiceLeave(true);
+  try { V.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
+  catch { return toast("Microphone blocked. Allow it in your browser to join voice."); }
+  V.room = room; V.muted = false; V.deaf = false; watch(S.you?.pid, V.stream);
+  T.send({ t: "vjoin", room }); renderChans(); voiceUI(); toast("Joined " + room);
+}
+function voiceLeave(quiet) {
+  for (const [, p] of V.peers) { try { p.pc.close(); } catch {} p.audio?.remove(); }
+  V.peers.clear(); V.stream?.getTracks().forEach((t) => t.stop()); V.stream = null; V.speaking.clear();
+  if (V.room) T?.send({ t: "vleave" }); V.room = null; V.ui?.remove(); V.ui = null; renderChans(); if (!quiet) toast("Left voice");
+}
+function voiceMute() { V.muted = !V.muted; V.stream?.getAudioTracks().forEach((t) => (t.enabled = !V.muted)); voiceRender(); }
+function voiceDeafen() { V.deaf = !V.deaf; for (const [, p] of V.peers) if (p.audio) p.audio.muted = V.deaf; if (V.deaf && !V.muted) voiceMute(); voiceRender(); }
+function watch(pid, stream) {
+  try {
+    V.ctx = V.ctx || new (window.AudioContext || window.webkitAudioContext)(); const an = V.ctx.createAnalyser(); an.fftSize = 512; V.ctx.createMediaStreamSource(stream).connect(an);
+    const buf = new Uint8Array(an.frequencyBinCount); let last = false;
+    const tick = () => { if (!stream.active) { V.speaking.delete(pid); return; } an.getByteFrequencyData(buf); const lvl = buf.reduce((a, b) => a + b, 0) / buf.length; const on = lvl > 14 && !(pid === S.you?.pid && V.muted); if (on !== last) { last = on; on ? V.speaking.add(pid) : V.speaking.delete(pid); voiceRender(); } setTimeout(tick, 120); };
+    tick();
+  } catch {}
+}
+function mkPeer(pid, initiator) {
+  const pc = new RTCPeerConnection(ICE), rec = { pc, audio: null, pending: [] }; V.peers.set(pid, rec);
+  V.stream.getTracks().forEach((t) => pc.addTrack(t, V.stream));
+  pc.onicecandidate = (e) => { if (e.candidate) T.send({ t: "vsig", to: pid, data: { c: e.candidate } }); };
+  pc.ontrack = (e) => { if (!rec.audio) { rec.audio = new Audio(); rec.audio.autoplay = true; rec.audio.muted = V.deaf; document.body.append(rec.audio); watch(pid, e.streams[0]); } rec.audio.srcObject = e.streams[0]; voiceRender(); };
+  pc.onconnectionstatechange = () => { if (["failed", "closed"].includes(pc.connectionState)) { rec.audio?.remove(); V.peers.delete(pid); voiceRender(); } };
+  if (initiator) pc.createOffer().then((o) => pc.setLocalDescription(o)).then(() => T.send({ t: "vsig", to: pid, data: { d: pc.localDescription } })).catch(() => {});
+  return rec;
+}
+function voicePeers(list) { if (V.room) for (const pid of list) if (!V.peers.has(pid)) mkPeer(pid, true); }
+async function voiceSig(from, data) {
+  if (!V.room || !data) return;
+  try {
+    let rec = V.peers.get(from);
+    if (data.d) {
+      if (data.d.type === "offer") { if (rec) { try { rec.pc.close(); } catch {} V.peers.delete(from); } rec = mkPeer(from, false); await rec.pc.setRemoteDescription(data.d); for (const c of rec.pending.splice(0)) await rec.pc.addIceCandidate(c); const a = await rec.pc.createAnswer(); await rec.pc.setLocalDescription(a); T.send({ t: "vsig", to: from, data: { d: rec.pc.localDescription } }); }
+      else if (rec) { await rec.pc.setRemoteDescription(data.d); for (const c of rec.pending.splice(0)) await rec.pc.addIceCandidate(c); }
+    } else if (data.c && rec) { rec.pc.remoteDescription ? await rec.pc.addIceCandidate(data.c) : rec.pending.push(data.c); }
+  } catch {}
+}
+function voiceUI() {
+  if (!V.room) return; if (!V.ui) { V.ui = el("div", "vcall"); document.body.append(V.ui); } V.ui.classList.remove("mini"); voiceRender();
+}
+function voiceRender() {
+  const u = V.ui; if (!u || !V.room) return; u.textContent = "";
+  const head = el("div", "vc-head"); head.append(el("b", null, V.room), el("span", null, (S.voice?.[V.room] || []).length + " in call"));
+  const min = el("button", "vc-x", "–"); min.title = "Minimise"; min.onclick = () => { u.classList.toggle("mini"); }; head.append(min); u.append(head);
+  const grid = el("div", "vc-grid"), ids = S.voice?.[V.room] || [S.you?.pid];
+  for (const pid of ids) {
+    const p = personOf(pid) || (pid === S.you?.pid ? S.you : { pid, name: "…" }), t = el("div", "vc-tile" + (V.speaking.has(pid) ? " speak" : ""));
+    t.append(avatarEl(p, "lg"), el("span", "vc-name", (pid === S.you?.pid ? "You" : p.name) + (pid === S.you?.pid && V.muted ? " 🔇" : ""))); grid.append(t);
+  }
+  u.append(grid);
+  const bar = el("div", "vc-bar"), b = (t, fn, cls, tip) => { const x = el("button", "vc-b " + (cls || ""), t); x.type = "button"; x.title = tip; x.onclick = fn; bar.append(x); };
+  b(V.muted ? "Unmute" : "Mute", voiceMute, V.muted ? "off" : "", "Microphone"); b(V.deaf ? "Undeafen" : "Deafen", voiceDeafen, V.deaf ? "off" : "", "Deafen"); b("Leave", () => voiceLeave(), "end", "Leave call");
+  u.append(bar);
+  const mb = $("btn-mic"); if (mb) mb.classList.toggle("muted", V.muted);
+}
+addEventListener("beforeunload", () => { try { voiceLeave(true); } catch {} });
 
 /* ---------- modals ---------- */
 const modal = $("modal");
-function openModal(node) { modal.textContent = ""; modal.append(node); if (!modal.open) modal.showModal(); }
+function openModal(node) { modal.textContent = ""; modal.append(node); modal.classList.toggle("wide", !!node.dataset?.wide); if (!modal.open) modal.showModal(); }
 modal.addEventListener("click", (e) => { if (e.target === modal && !modal.dataset.lock) modal.close(); });
 modal.addEventListener("close", () => { delete modal.dataset.lock; });
 modal.addEventListener("cancel", (e) => { if (modal.dataset.lock) e.preventDefault(); });
@@ -692,21 +792,37 @@ function profileCard(pid, anchor, known) {
   drawCard(null);
   T?.send({ t: "whois", pid });
 }
+const BADGE_LABEL = { crown: "Owner", verified: "Verified", bot: "Bot" };
+function setBanner(node, p) {
+  const bg = bgOf(p.banner, "banner"), c = p.color || COLORS[0];
+  node.style.backgroundColor = hexMix(c, -.5);
+  if (bg) { node.style.backgroundImage = bg; node.style.backgroundSize = "cover"; node.style.backgroundPosition = "center"; }
+  else node.style.background = p.banner || `linear-gradient(135deg,${c},#1b2140)`;
+}
+// The profile card: used for other people, for yourself, and as the live preview in the profile editor.
+function profileCardNode(p, { online, full, preview } = {}) {
+  const w = el("div", "pcard" + (preview ? " preview" : "")), ban = el("div", "pc-banner"); setBanner(ban, p); w.append(ban);
+  const av = avatarEl(p, "lg", online ? "on" : "off"); av.classList.add("pc-av"); w.append(av);
+  const body = el("div", "pc-body"), n = el("div", "pc-name"), nm = el("b", null, p.name || "…"); nm.style.color = p.color || ""; n.append(nm);
+  const bd = badgeEl(p.badge); if (bd) n.append(bd);
+  body.append(n, el("small", "pc-sub", [p.pronouns, p.status || (online ? "Online" : "Offline")].filter(Boolean).join(" • ")));
+  if (BADGE_LABEL[p.badge]) { const chips = el("div", "pc-chips"); chips.append(el("span", "chip " + p.badge, BADGE_LABEL[p.badge])); body.append(chips); }
+  const box = el("div", "pc-box"); box.append(el("h5", null, "About me"));
+  const bio = el("p", "pc-bio"); if (full || preview) { if (p.bio) inline(p.bio, bio); else { bio.textContent = "No bio yet."; bio.classList.add("empty"); } } else bio.textContent = "Loading…";
+  box.append(bio);
+  if (p.joined) box.append(el("h5", null, "Member since"), el("p", "pc-since", new Date(p.joined).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" })));
+  body.append(box); w.append(body); return w;
+}
 function drawCard(full) {
   const c = S.card; if (!c) return;
   const live = personOf(c.pid), p = { ...c.info, ...(live || {}), ...(full || {}) };
+  if (c.pid === S.you?.pid) Object.assign(p, S.you);
   const online = full ? full.online : !!live?.online;
-  const w = el("div", "pcard"), top = el("div", "pc-top");
-  top.append(avatarEl(p, "lg", online ? "on" : "off"));
-  const who = el("div", "pc-who"), n = el("div", "pc-name"), nm = el("b", null, p.name || "…"); nm.style.color = p.color || COLORS[0]; n.append(nm);
-  const bd = badgeEl(p.badge); if (bd) n.append(bd);
-  who.append(n, el("small", null, p.status || (online ? "Online" : "Offline"))); top.append(who); w.append(top);
-  w.append(el("p", "pc-bio", full ? (p.bio || "No bio yet.") : "Loading…"));
-  if (full?.joined) w.append(el("small", "pc-since", "Member since " + new Date(full.joined).toLocaleDateString([], { month: "long", day: "numeric", year: "numeric" })));
+  const w = profileCardNode(p, { online, full: !!full });
   const row = el("div", "pc-btns"), btn = (t, fn, cls) => { const b = el("button", "btn " + (cls || ""), t); b.type = "button"; b.onclick = () => { closePop(); fn(); }; row.append(b); };
   if (c.pid === S.you?.pid) btn("Edit profile", () => profileModal(), "pri");
   else { btn("Message", () => T.send({ t: "dm", pid: c.pid }), "pri"); if (!input.disabled) btn("Mention", () => mention(p.name)); }
-  w.append(row);
+  w.querySelector(".pc-body").append(row);
   showPop(c.anchor?.isConnected ? c.anchor : null, w, { align: "left", cls: "pcard-pop" });
   S.card = c; pop.onclose = () => { S.card = null; };
 }
@@ -764,33 +880,102 @@ $("btn-manage").onclick = manageModal;
 
 function profileModal(first) {
   const cur = S.you || LS.get("profile") || {};
-  let color = cur.color || COLORS[Math.floor(Math.random() * COLORS.length)], avatar = cur.avatar || "";
-  const f = el("form"); f.append(el("h2", null, first ? "Welcome to HALO Chat" : "Your profile"));
-  f.append(el("p", null, first ? "Pick a name so people know who you are. You can change it any time." : "This is how you appear to everyone in the chat."));
-  const lab = (t, node) => { const l = el("label", null, t); l.append(node); return l; };
-  const name = el("input"); name.type = "text"; name.maxLength = 20; name.required = true; name.value = cur.name || ""; name.placeholder = "Display name"; name.autocomplete = "off"; name.spellcheck = false;
-  f.append(lab("Display name", name));
-  let status, bio; if (!first) {
-    status = el("input"); status.type = "text"; status.maxLength = 24; status.value = cur.status || ""; status.placeholder = "Online"; f.append(lab("Status", status));
-    bio = el("input"); bio.type = "text"; bio.maxLength = MAX_BIO; bio.value = cur.bio || ""; bio.placeholder = "A line about you (shown on your profile card)"; bio.autocomplete = "off"; f.append(lab("About you", bio));
-  }
+  const st = { name: cur.name || "", color: cur.color || COLORS[Math.floor(Math.random() * COLORS.length)], avatar: cur.avatar || "", banner: cur.banner || "",
+    status: cur.status || "", pronouns: cur.pronouns || "", bio: cur.bio || "" };
+  let busy = 0;
+  const f = el("form", "pe" + (first ? " first" : "")); if (!first) f.dataset.wide = "1";
+  const main = el("div", "pe-main"), side = el("div", "pe-side"), cropHost = el("div", "pe-crop");
+  main.append(el("h2", null, first ? "Welcome to HALO Chat" : "Edit your profile"), el("p", null, first ? "Pick a name so people know who you are. You can add a photo, banner and bio after you join." : "This is how you appear to everyone in the chat."));
+  const lab = (t, node, extra) => { const l = el("label", null, t); if (extra) l.append(extra); l.append(node); return l; };
+  const input1 = (value, max, ph) => { const i = el("input"); i.type = "text"; i.maxLength = max; i.value = value; i.placeholder = ph; i.autocomplete = "off"; i.spellcheck = false; return i; };
+  const name = input1(st.name, 20, "Display name"); name.required = true;
+  const prev = el("div", "pe-prev");
+  const redraw = () => { prev.replaceChildren(profileCardNode({ ...st, name: st.name.trim() || "Your name", badge: S.you?.badge || "", joined: S.you?.joined }, { online: true, preview: true })); };
   const sw = el("div", "sw"), avs = el("div", "avs");
-  const drawSw = () => { sw.textContent = ""; for (const c of COLORS) { const b = el("button"); b.type = "button"; b.style.background = c; b.setAttribute("aria-label", "Colour " + c); b.setAttribute("aria-pressed", String(c === color)); b.onclick = () => { color = c; drawSw(); drawAv(); }; sw.append(b); } };
-  const drawAv = () => { avs.textContent = ""; for (const a of AVATARS) { const b = avatarEl({ avatar: a, color, name: name.value || "?" }, "md"); b.className = ""; const btn = el("button"); btn.type = "button"; btn.setAttribute("aria-label", a ? "Avatar " + a : "Letter avatar"); btn.setAttribute("aria-pressed", String(a === avatar)); if (a) { btn.style.backgroundImage = `url(/img/chat/${a}.png)`; } else { btn.style.background = `linear-gradient(145deg,${hexMix(color, .3)},${color} 55%,${hexMix(color, -.4)})`; btn.textContent = (name.value || "?").charAt(0).toUpperCase(); } btn.onclick = () => { avatar = a; drawAv(); }; avs.append(btn); } };
-  name.addEventListener("input", drawAv); drawSw(); drawAv();
-  f.append(lab("Name colour", sw), lab("Avatar", avs));
-  let key; const adv = el("details"); adv.append(el("summary", null, "Owner key (optional)")); key = el("input"); key.type = "password"; key.autocomplete = "off"; key.placeholder = "Only if you run this site"; key.value = LS.get("key", ""); adv.append(key); if (!DEMO) f.append(adv);
-  const err = el("div", "err"); f.append(err);
+  const drawSw = () => { sw.textContent = ""; for (const c of COLORS) { const b = el("button"); b.type = "button"; b.style.background = c; b.setAttribute("aria-label", "Colour " + c); b.setAttribute("aria-pressed", String(c === st.color)); b.onclick = () => { st.color = c; drawSw(); drawAv(); redraw(); }; sw.append(b); } };
+  const drawAv = () => {
+    avs.textContent = "";
+    for (const a of AVATARS) {
+      const btn = el("button"); btn.type = "button"; btn.setAttribute("aria-label", a ? "Avatar " + a : "Letter avatar"); btn.setAttribute("aria-pressed", String(a === st.avatar));
+      if (a) btn.style.backgroundImage = `url(/img/chat/${a}.png)`; else { btn.style.background = `linear-gradient(145deg,${hexMix(st.color, .3)},${st.color} 55%,${hexMix(st.color, -.4)})`; btn.textContent = (st.name || "?").charAt(0).toUpperCase(); }
+      btn.onclick = () => { st.avatar = a; drawAv(); drawPics(); redraw(); }; avs.append(btn);
+    }
+  };
+  name.addEventListener("input", () => { st.name = name.value; drawAv(); drawPics(); redraw(); });
+  main.append(lab("Display name", name));
+
+  // --- picture + banner uploads (after joining) ---
+  const pics = el("div", "pe-pics"), save = el("button", "btn pri", first ? "Join the chat" : "Save changes"); save.type = "submit";
+  const setBusy = (d) => { busy += d; save.disabled = busy > 0; save.textContent = busy > 0 ? "Uploading…" : first ? "Join the chat" : "Save changes"; };
+  async function putImage(kind, blob) {
+    setBusy(1);
+    try {
+      if (T instanceof WsTransport) { const r = await xhrUpload(blob, kind + (blob.type === "image/gif" ? ".gif" : ".jpg"), {}, () => {}, kind); st[kind] = "img:" + r.id; }
+      else st[kind] = await blobToDataURL(blob);
+    } catch (e) { toast(UP_ERR[e.code] || "The upload failed. Check your connection and try again."); }
+    finally { setBusy(-1); drawPics(); redraw(); }
+  }
+  function chooseImage(kind) {
+    const inp = el("input"); inp.type = "file"; inp.accept = "image/png,image/jpeg,image/webp,image/gif";
+    inp.onchange = async () => {
+      const file = inp.files[0]; if (!file) return;
+      if (!/^image\/(png|jpe?g|webp|gif)$/.test(file.type)) return toast("Pick a PNG, JPEG, WebP or GIF picture.");
+      if (file.size > MAX_PICK) return toast("That picture is too big. Pick one under 25 MB.");
+      const local = !(T instanceof WsTransport); let blob = null;
+      if (file.type === "image/gif" && !local && file.size <= GIF_DIRECT_MAX) blob = file;   // animated pictures are kept as they are
+      else {
+        const [w, h] = SIZES[kind][local ? "local" : "live"], c = openCropper(file, { w, h, round: kind === "avatar" });
+        cropHost.replaceChildren(c.el); f.classList.add("cropping");
+        blob = await c.done; cropHost.replaceChildren(); f.classList.remove("cropping");
+      }
+      if (blob) await putImage(kind, blob);
+    };
+    inp.click();
+  }
+  const drawPics = () => {
+    pics.textContent = "";
+    const ban = el("div", "pe-ban"); setBanner(ban, st);
+    const bb = el("button", "pe-ban-btn", "Change banner"); bb.type = "button"; bb.prepend(ico("image")); bb.onclick = () => chooseImage("banner"); ban.append(bb);
+    const av = avatarEl({ ...st, name: st.name || "?" }, "lg"); av.classList.add("pe-av");
+    const ab = el("button", "pe-av-btn"); ab.type = "button"; ab.setAttribute("aria-label", "Change profile picture"); ab.append(ico("image")); ab.onclick = () => chooseImage("avatar");
+    const avWrap = el("div", "pe-av-wrap"); avWrap.append(av, ab);
+    const acts = el("div", "pe-acts");
+    const mk = (t, fn, cls) => { const b = el("button", "btn sm " + (cls || ""), t); b.type = "button"; b.onclick = fn; return b; };
+    acts.append(mk("Upload picture", () => chooseImage("avatar"), "pri"));
+    if (isImgRef(st.avatar) || st.avatar.startsWith("data:")) acts.append(mk("Remove picture", () => { st.avatar = ""; drawAv(); drawPics(); redraw(); }));
+    if (st.banner && !BANNERS.includes(st.banner)) acts.append(mk("Remove banner", () => { st.banner = ""; drawPics(); redraw(); }));
+    const hd = el("div", "pe-head"); hd.append(avWrap, acts);
+    const gr = el("div", "sw bans"); for (const g of BANNERS) { const b = el("button"); b.type = "button"; b.style.background = g || "#2b3350"; b.setAttribute("aria-pressed", String(g === st.banner)); b.setAttribute("aria-label", g ? "Banner colour" : "No banner"); b.onclick = () => { st.banner = g; drawPics(); redraw(); }; gr.append(b); }
+    pics.append(ban, hd, el("span", "pe-sub", "Or pick a banner colour"), gr);
+  };
+  if (!first) { main.append(pics); drawPics(); }
+
+  if (!first) {
+    const status = input1(st.status, 24, "Online"); status.oninput = () => { st.status = status.value; redraw(); };
+    const pron = input1(st.pronouns, 20, "they/them"); pron.oninput = () => { st.pronouns = pron.value; redraw(); };
+    const two = el("div", "pe-two"); two.append(lab("Status", status), lab("Pronouns", pron)); main.append(two);
+    const bio = el("textarea"); bio.rows = 4; bio.maxLength = MAX_BIO; bio.value = st.bio; bio.placeholder = "Tell people about yourself. **bold**, *italic* and links work."; bio.autocomplete = "off";
+    const cnt = el("small", "pe-count", `${bio.value.length}/${MAX_BIO}`);
+    bio.oninput = () => { st.bio = bio.value; cnt.textContent = `${bio.value.length}/${MAX_BIO}`; redraw(); };
+    main.append(lab("About me", bio, cnt));
+  }
+  drawSw(); drawAv();
+  main.append(lab("Name colour", sw), lab(first ? "Avatar" : "Or use a built-in avatar", avs));
+  const adv = el("details"); adv.append(el("summary", null, "Owner key (optional)")); const key = el("input"); key.type = "password"; key.autocomplete = "off"; key.placeholder = "Only if you run this site"; key.value = LS.get("key", ""); adv.append(key); if (!DEMO) main.append(adv);
+  const err = el("div", "err"); main.append(err);
   const btns = el("div", "btns"); if (!first) { const c = el("button", "btn", "Cancel"); c.type = "button"; c.onclick = () => modal.close(); btns.append(c); }
-  const ok = el("button", "btn pri", first ? "Join the chat" : "Save"); ok.type = "submit"; btns.append(ok); f.append(btns);
+  btns.append(save); main.append(btns);
+  if (!first) { side.append(el("h3", "pe-cap", "Preview"), prev); } else { side.append(prev); }
+  redraw();
+  f.append(main, side, cropHost);
   f.onsubmit = (e) => {
-    e.preventDefault(); const n = name.value.replace(/\s+/g, " ").trim();
+    e.preventDefault(); if (busy) return; const n = name.value.replace(/\s+/g, " ").trim();
     if (n.length < 2) { err.textContent = "Names need at least 2 characters."; name.focus(); return; }
-    const p = { name: n, color, avatar, status: status ? status.value.trim() : cur.status || "" };
-    if (bio) p.bio = bio.value.trim();
+    const p = { name: n, color: st.color, avatar: st.avatar, status: st.status.trim() };
+    if (!first) { p.bio = st.bio.trim(); p.pronouns = st.pronouns.trim(); p.banner = st.banner; }
     const k = key.value.trim(); const keyChanged = !DEMO && k !== LS.get("key", ""); LS.set("key", k);
     LS.set("profile", p); modal.close();
-    if (first) { startSession(); } else if (keyChanged) { T.hello(); } else T.send({ t: "profile", ...p });
+    if (first) { startSession(); } else if (keyChanged) { pendingProfile = p; T.hello(); } else T.send({ t: "profile", ...p });
   };
   if (first) modal.dataset.lock = "1";
   openModal(f); setTimeout(() => name.focus(), 40);
@@ -845,7 +1030,7 @@ class WsTransport {
     }, d);
   }
   hello() { this.send(helloData()); }
-  send(o) { if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(o)); }
+  send(o) { if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(o)); else if (o.t !== "typing") toast("You're offline. Reconnecting…"); }
 }
 class LocalTransport {
   constructor() {
@@ -903,10 +1088,12 @@ function onMsg(d) {
         S.msgs[ch] = v.msgs; S.more[ch] = v.msgs.length >= SYNC;
         if (!DEMO) { S.unread[ch] = ch === S.ch && S.visible ? 0 : v.unread; S.mention[ch] = ch === S.ch && S.visible ? false : v.mention; }
       }
-      renderMe(); renderMembers(); renderChans(); renderHead(); renderAll(); toBottom(); markSeen(); notifyParent(); restoreDraft(); renderAtt(); break;
+      renderMe(); renderMembers(); renderChans(); renderHead(); renderAll(); toBottom(); markSeen(); notifyParent(); restoreDraft(); renderAtt();
+      if (pendingProfile) { T.send({ t: "profile", ...pendingProfile }); pendingProfile = null; }
+      break;
     }
-    case "you": S.you = d.you; S.nameRe = null; renderMe(); renderHead(); break;
-    case "presence": S.members = d.members; S.nameRe = null; renderMembers(); renderChans(); renderHead(); break;
+    case "you": { const was = looksSig([S.you || {}]); S.you = d.you; S.nameRe = null; renderMe(); renderHead(); renderMembers(); if (looksSig([S.you]) !== was) refreshAuthors(); break; }
+    case "presence": { const was = looksSig(S.members); S.members = d.members; S.nameRe = null; renderMembers(); renderChans(); renderHead(); if (looksSig(S.members) !== was) refreshAuthors(); break; }
     case "conv": {
       const c = d.conv, known = !!S.convs[c.id];
       S.convs[c.id] = { id: c.id, kind: c.kind, name: c.name, owner: c.owner, members: c.members };
@@ -923,6 +1110,9 @@ function onMsg(d) {
       toast(d.why === "removed" ? `You were removed from #${was?.name}.` : d.why === "deleted" ? `#${was?.name} was deleted.` : `You left #${was?.name}.`);
       notifyParent(); break;
     }
+    case "voice": S.voice = d.rooms || {}; renderChans(); voiceRender(); break;
+    case "vpeers": voicePeers(d.peers || []); break;
+    case "vsig": voiceSig(d.from, d.data); break;
     case "whois": if (S.card?.pid === d.p.pid) drawCard(d.p); break;
     case "msg": addMsg(d.m, true); break;
     case "react": patchMsg(d.ch, d.id, (m) => (m.re = d.re || {})); break;

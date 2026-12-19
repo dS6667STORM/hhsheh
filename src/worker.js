@@ -5,6 +5,7 @@
 
 import { acceptWisp, isolateStats } from "./wisp.js";
 import { fetchProxy } from "./fetch-proxy.js";
+import { handleProxyKit, escapedProxyRedirect, PROXYKIT_PREFIX, PROXYKIT_STATUS_PATH, PROXYKIT_RUNTIME_PATH } from "./proxykit.js";
 import { blockedHost } from "./net-guard.js";
 import { TMDB_IMAGE_HOST } from "../public/js/allowlists.js";
 
@@ -342,6 +343,10 @@ async function handleFetchProxy(request, env, ctx) {
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    // HALO's default browser engine: remote ProxyKit API, with the key kept in env.PROXYKIT_KEY.
+    if (url.pathname === PROXYKIT_STATUS_PATH || url.pathname === PROXYKIT_RUNTIME_PATH || url.pathname.startsWith(PROXYKIT_PREFIX)) {
+      return handleProxyKit(request, env, ctx, { rateLimited, clientIp });
+    }
     if (url.pathname.startsWith("/api/movies/")) return handleMoviesApi(request, env, ctx);
     if (url.pathname.startsWith("/api/casino/")) return env.CASINO.get(env.CASINO.idFromName("halo-casino")).fetch(request);
     if (url.pathname === "/api/presence") return handlePresence(request, env, ctx);
@@ -356,10 +361,14 @@ export default {
       return handleWisp(request, env);
     }
     if (url.pathname === "/healthz") {
-      return new Response(JSON.stringify({ ok: true, wisp: true, mode: env.WISP_ORIGIN ? "origin" : "builtin", isolate: { ...isolateStats, uptimeS: Math.round((Date.now() - isolateStats.startedAt) / 1000), note: "counters cover this Worker isolate only" } }), {
+      return new Response(JSON.stringify({ ok: true, proxy: "proxykit", proxyConfigured: Boolean(env.PROXYKIT_KEY && String(env.PROXYKIT_KEY).trim()), wisp: true, mode: env.WISP_ORIGIN ? "origin" : "builtin", isolate: { ...isolateStats, uptimeS: Math.round((Date.now() - isolateStats.startedAt) / 1000), note: "counters cover this Worker isolate only" } }), {
         headers: { "content-type": "application/json", "cache-control": "no-store" },
       });
     }
+    // A root-relative URL that escaped a proxied page (location.href = "/login", a dynamically built form, ...)
+    // is sent to the matching proxied path on the same site instead of falling through to HALO's static assets.
+    const escaped = escapedProxyRedirect(request);
+    if (escaped) return escaped;
     const res = await env.ASSETS.fetch(request);
     const out = securityHeaders(res);
     // Scramjet service worker must be able to control the whole origin and never be stale.
@@ -367,9 +376,9 @@ export default {
       out.headers.set("Service-Worker-Allowed", "/");
       out.headers.set("Cache-Control", "no-cache");
     } else if (/^\/(scramjet|controller|libcurl)\//.test(url.pathname)) {
-      // NOTE: matching static files are served without running this Worker (asset-first routing), so
-      // public/_headers is what actually sets these. Kept in sync here for paths that do reach the
-      // Worker or if run_worker_first is ever enabled.
+      // NOTE: wrangler.jsonc sets assets.run_worker_first, so this Worker handles every request and these
+      // headers are what browsers actually receive. public/_headers still carries the same rules for any
+      // static-only deployment.
       out.headers.set("Cache-Control", "public, max-age=600, stale-while-revalidate=2592000");
     } else if (url.pathname === "/wisp-servers.json") {
       out.headers.set("Cache-Control", "public, max-age=300, stale-while-revalidate=86400");

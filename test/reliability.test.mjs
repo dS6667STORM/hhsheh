@@ -53,6 +53,7 @@ function reconnectHarness(probe) {
     warmUp: () => { warmCount++; context.lastWarm = 100000; },
     LS: { get: () => ({ url: state.wispUsed }), set: () => { cleared++; } },
     toast: () => {}, setEngine: () => {}, initProxy: async () => { restarts++; }, checkWisp: () => {},
+    proxyEngine: () => 'scramjet', // this harness covers the legacy Wisp reconnect path
   });
   const start = app.indexOf('let lastReconnect =');
   const end = app.indexOf('// A failed start', start);

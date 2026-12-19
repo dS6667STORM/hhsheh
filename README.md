@@ -1,13 +1,13 @@
 # HALO OS
 
-A Scramjet-powered browser and desktop-style web OS that runs on Cloudflare Workers. It includes a proxy browser, chat, a play-money casino, games, cinema, AI search, files and a terminal.
+A browser and desktop-style web OS that runs on Cloudflare Workers. Web pages load through the **ProxyKit API**, called server-side by the Worker (the key never reaches the browser); Scramjet and Ultraviolet remain selectable in Settings. It also includes chat, a play-money casino, games, cinema, AI search, files and a terminal.
 
 ## Run locally
     npm ci
     npm run dev          # http://localhost:8787
 
 ## Test
-    npm test             # 227 unit tests
+    npm test             # 240 unit tests
     npm run check        # config and asset checks (add --strict before deploying)
 
 ## Deploy (Cloudflare Workers)
@@ -29,9 +29,16 @@ Set with `npx wrangler secret put NAME`:
 
 | Name | Purpose |
 |---|---|
+| `PROXYKIT_KEY` | **Required.** ProxyKit API key (from studykit.win) for the default proxy engine. The Worker calls `https://studykit.win/api/v1/fetch` with it; the key stays in the Worker (`env.PROXYKIT_KEY`). |
 | `CHAT_OWNER_KEY` | Owner crown in Chat (pin, delete, post in read-only channels) |
 | `GIPHY_API_KEY` or `TENOR_API_KEY` | GIF search in Chat (optional) |
-| `WISP_ORIGIN`, `WISP_SHARED_SECRET` | Use your own Wisp server from `Deploy/` (optional) |
+| `WISP_ORIGIN`, `WISP_SHARED_SECRET` | Use your own Wisp server from `Deploy/` — only needed for the Scramjet / Ultraviolet engines (optional) |
+
+For local development, put `PROXYKIT_KEY=your_key` in a `.dev.vars` file in the project root (never commit it).
+Check the Worker's state with `GET /api/proxykit/status` (`{configured, engine, provider, keyEnv}`) or `GET /healthz`
+(`proxy: "proxykit"`, `proxyConfigured`); neither ever returns the key.
+ProxyKit handles HTTP(S) pages and requests only: WebSocket-only features and sites that refuse proxies may not load
+through it. If a site breaks, switch the engine in Settings.
 
 `npm run new-secret` generates a random value.
 

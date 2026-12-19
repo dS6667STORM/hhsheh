@@ -1,0 +1,12 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>Calculator</title><style>*{box-sizing:border-box}body{margin:0;height:100vh;background:#0d0f14;color:#eef;font:15px system-ui,sans-serif;display:flex;flex-direction:column}button{font:inherit;color:inherit;cursor:pointer;border:0;border-radius:8px;background:#232838;padding:8px 12px}button:hover{background:#2f3650}body{align-items:center;justify-content:center}#c{width:min(340px,94vw)}#d{background:#161a25;border-radius:12px;padding:16px;text-align:right;min-height:84px;margin-bottom:10px}#e{opacity:.55;font-size:14px;min-height:20px}#v{font-size:38px;word-break:break-all}#k{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}#k button{padding:16px 0;font-size:20px}.o{background:#2458d8}.f{background:#3a4160}</style><div id=c><div id=d><div id=e></div><div id=v>0</div></div><div id=k></div></div>
+<script>
+let ex='',v='0',fresh=false;const $=i=>document.getElementById(i);
+const keys=['C','±','%','÷','7','8','9','×','4','5','6','−','1','2','3','+','0','.','⌫','='];
+function show(){$('v').textContent=v;$('e').textContent=ex}
+function calc(s){s=s.replace(/×/g,'*').replace(/÷/g,'/').replace(/−/g,'-');if(!/^[0-9+\-*\/.% ()]+$/.test(s))return 'Error';try{const r=Function('"use strict";return ('+s+')')();return Number.isFinite(r)?String(+r.toPrecision(12)):'Error'}catch{return 'Error'}}
+function press(k){if('0123456789.'.includes(k)){v=(fresh||v==='0'||v==='Error')&&k!=='.'?k:v+k;fresh=false}
+else if(k==='C'){v='0';ex=''}else if(k==='⌫')v=v.length>1?v.slice(0,-1):'0';else if(k==='±')v=v.startsWith('-')?v.slice(1):(v==='0'?v:'-'+v);else if(k==='%')v=calc(v+'/100');
+else if(k==='='){const r=calc(ex+v);ex='';v=r;fresh=true}else{ex+=v+' '+k+' ';v='0'}show()}
+keys.forEach(k=>{const b=document.createElement('button');b.textContent=k;b.className='÷×−+='.includes(k)?'o':'CC±%⌫'.includes(k)&&k!=='0'&&isNaN(k)?'f':'';b.onclick=()=>press(k);$('k').append(b)});
+addEventListener('keydown',e=>{const m={'*':'×','/':'÷','-':'−',Enter:'=',Backspace:'⌫',Escape:'C'};const k=m[e.key]||e.key;if(keys.includes(k)){e.preventDefault();press(k)}});show();
+</script>
